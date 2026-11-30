@@ -1,0 +1,121 @@
+<Window
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Align Datum Dimensions"
+    Width="820"
+    Height="540"
+    MinWidth="720"
+    MinHeight="430"
+    WindowStartupLocation="CenterScreen"
+    ShowInTaskbar="False"
+    Background="#FFF5F5F5">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="Align Datum Dimensions"
+                           FontSize="17"
+                           FontWeight="SemiBold"
+                           Foreground="#202020"/>
+                <TextBlock x:Name="txtSource"
+                           Margin="0,4,0,0"
+                           Foreground="#555"/>
+            </StackPanel>
+            <Button Grid.Column="1"
+                    x:Name="btnSelectAll"
+                    Content="Select All Ready"
+                    Width="120"
+                    Height="28"
+                    Margin="12,0,0,0"/>
+        </Grid>
+
+        <TextBox Grid.Row="2"
+                 x:Name="txtSearch"
+                 Height="28"
+                 VerticalContentAlignment="Center"
+                 ToolTip="Filter target views"/>
+
+        <DockPanel Grid.Row="4">
+            <TextBlock x:Name="txtSummary"
+                       VerticalAlignment="Center"
+                       Foreground="#555"/>
+            <CheckBox x:Name="chkShowAllViews"
+                      DockPanel.Dock="Right"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Content="Show all views"
+                      IsChecked="False"/>
+        </DockPanel>
+
+        <DataGrid Grid.Row="6"
+                  x:Name="viewGrid"
+                  AutoGenerateColumns="False"
+                  CanUserAddRows="False"
+                  CanUserDeleteRows="False"
+                  CanUserReorderColumns="False"
+                  IsReadOnly="True"
+                  SelectionMode="Extended"
+                  SelectionUnit="FullRow"
+                  HeadersVisibility="Column"
+                  GridLinesVisibility="Horizontal"
+                  AlternatingRowBackground="#FFF9F9F9">
+            <DataGrid.RowStyle>
+                <Style TargetType="DataGridRow">
+                    <Setter Property="IsEnabled" Value="{Binding IsReady}"/>
+                </Style>
+            </DataGrid.RowStyle>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Target View"
+                                    Binding="{Binding ViewName}"
+                                    Width="*"
+                                    SortDirection="Ascending"/>
+                <DataGridTextColumn Header="Type"
+                                    Binding="{Binding ViewTypeName}"
+                                    Width="120"/>
+                <DataGridTextColumn Header="Scale"
+                                    Binding="{Binding ScaleLabel}"
+                                    Width="80"/>
+                <DataGridTextColumn Header="Status"
+                                    Binding="{Binding Status}"
+                                    Width="230"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <DockPanel Grid.Row="8">
+            <TextBlock DockPanel.Dock="Left"
+                       VerticalAlignment="Center"
+                       Foreground="#777"
+                       Text="Use Ctrl or Shift to select multiple target views."/>
+            <StackPanel DockPanel.Dock="Right"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right">
+                <Button x:Name="btnCancel"
+                        Content="Cancel"
+                        Width="90"
+                        Height="30"
+                        Margin="0,0,8,0"
+                        IsCancel="True"/>
+                <Button Content="Align Dimensions"
+                        x:Name="btnApply"
+                        Width="130"
+                        Height="30"
+                        IsDefault="True"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>
