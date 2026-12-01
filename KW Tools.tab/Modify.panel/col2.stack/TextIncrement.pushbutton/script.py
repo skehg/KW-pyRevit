@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-__title__         = "Text Count"
+__title__         = "Text Increment"
 __min_revit_ver__ = 2021
 __version__       = 1.0
-__beta__ = True
+__beta__ = False
 __doc__ = """Date    = 30.07.2026
 _____________________________________________________________________
 Description:

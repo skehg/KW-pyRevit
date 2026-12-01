@@ -5,6 +5,6 @@ tooltip: >
 author: Kent Watson
 context: selection
 min_revit_version: 2023
-is_beta: true
+is_beta: false
 engine:
   clean: true
