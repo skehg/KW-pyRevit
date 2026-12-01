@@ -23,6 +23,10 @@ tooltip:
   en_us: |-
     Print sheets in order from a sheet index.
 
+    Uses currently loaded keynote data. If the keynote resource
+    is out of date or its status is unavailable, choose to
+    continue or cancel and reload the resource.
+
     Note:
     When using the `Combine into one file` option
     in Revit 2022 and earlier,

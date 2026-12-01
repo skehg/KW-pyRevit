@@ -45,6 +45,7 @@ from pyrevit import forms
 from pyrevit import revit, DB
 from pyrevit import script
 from pyrevit.compat import get_elementid_value_func
+from Autodesk.Revit.Exceptions import InvalidOperationException
 import clr
 clr.AddReference("PresentationCore")
 clr.AddReference("PresentationFramework")
@@ -1870,6 +1871,39 @@ class PrintSheetsWindow(forms.WPFWindow):
         dwg_count = total_dwg_count
         return pdf_count, dwg_count, combined_count
 
+    def _confirm_loaded_keynotes(self):
+        table = DB.KeynoteTable.GetKeynoteTable(self.selected_doc)
+        warnings = []
+        for entry in table.GetExternalResourceReferences():
+            resource = entry.Value
+            location = resource.InSessionPath or "Keynote resource"
+            if not resource.IsValidReference(entry.Key):
+                warnings.append("{} (status unavailable)".format(location))
+                continue
+            try:
+                status = resource.GetResourceVersionStatus()
+            except InvalidOperationException as error:
+                logger.warning("Could not check keynote resource status: %s", error)
+                warnings.append("{} (status unavailable)".format(location))
+                continue
+            if status == DB.ResourceVersionStatus.OutOfDate:
+                warnings.append("{} (out of date)".format(location))
+            elif status != DB.ResourceVersionStatus.Current:
+                warnings.append("{} (status unavailable)".format(location))
+
+        if not warnings:
+            return True
+
+        return forms.alert(
+            "The keynote resource is out of date or its status is unavailable.",
+            sub_msg=(
+                "{}\n\nContinue using the currently loaded keynote data, "
+                "or cancel and reload the resource before printing."
+            ).format("\n".join(warnings)),
+            title="Update Resources",
+            options=["Continue", "Cancel"],
+        ) == "Continue"
+
     def _confirm_existing_outputs(self, target_sheets):
         pdf_count, dwg_count, combined_count = (
             self._get_existing_output_counts(target_sheets)
@@ -2042,8 +2076,6 @@ class PrintSheetsWindow(forms.WPFWindow):
             print_mgr.PrintToFile = True
             print_mgr.PrintToFileName = print_filepath
 
-            with revit.Transaction("Reload Keynote File", doc=self.selected_doc):
-                DB.KeynoteTable.GetKeynoteTable(revit.doc).Reload(None)
             print_mgr.Apply()
             print_mgr.SubmitPrint()
             if not supports_OrderedViewList:
@@ -2070,9 +2102,6 @@ class PrintSheetsWindow(forms.WPFWindow):
         sheet_ids = [x.revit_sheet.Id for x in target_sheets if x.printable]
         if not sheet_ids:
             return
-
-        with revit.Transaction('Reload Keynote File', doc=doc):
-            DB.KeynoteTable.GetKeynoteTable(doc).Reload(None)
 
         optspdf = PrintUtils.pdf_opts(
             print_params=self.selected_print_setting.print_params)
@@ -2126,9 +2155,6 @@ class PrintSheetsWindow(forms.WPFWindow):
             or self.exports_dwg
         ):
             self.open_output_folder()
-        with revit.Transaction("Reload Keynote File", doc=self.selected_doc):
-            DB.KeynoteTable.GetKeynoteTable(self.selected_doc).Reload(None)
-
         with revit.DryTransaction("Set Printer Settings", doc=self.selected_doc):
             try:
                 if not per_sheet_psettings:
@@ -3041,6 +3067,9 @@ class PrintSheetsWindow(forms.WPFWindow):
                         no=True,
                     ):
                         return
+            if not self._confirm_loaded_keynotes():
+                return
+
             # close window and submit print
             self.Close()
             if self.combine_print:
