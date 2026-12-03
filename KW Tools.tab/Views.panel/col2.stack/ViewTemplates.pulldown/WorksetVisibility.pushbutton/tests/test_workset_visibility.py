@@ -47,6 +47,7 @@ def load_subjects():
 		'get_uniform_visibility',
 		'get_target_name',
 		'apply_workset_visibility',
+		'get_template_control_info',
 	}
 	nodes = [node for node in tree.body if getattr(node, 'name', None) in names]
 	module = ast.Module(body=nodes, type_ignores=[])
@@ -57,6 +58,11 @@ def load_subjects():
 		'revit': Revit(),
 		'logger': Logger(),
 		'get_target_display_name': lambda view: view.Name,
+		'ToggleButton': type('ToggleButton', (object,), {}),
+		'ElementId': lambda value: value,
+		'BuiltInParameter': type('BuiltInParameter', (object,), {
+			'VIS_GRAPHICS_WORKSETS': 'worksets',
+		}),
 	}
 	exec(compile(module, SCRIPT, 'exec'), scope)
 	return scope
@@ -109,6 +115,87 @@ class WorksetVisibilityTests(unittest.TestCase):
 		item.IsSelected = True
 		self.assertTrue(item.IsSelected)
 		self.assertEqual(callback_values, [True])
+
+	def test_template_info_only_lists_views_with_controlled_worksets(self):
+		class Template(object):
+			def __init__(self, identity, name, applicable, excluded):
+				self.Id = identity
+				self.Name = name
+				self.applicable = applicable
+				self.excluded = excluded
+
+			def GetTemplateParameterIds(self):
+				return ['worksets'] if self.applicable else []
+
+			def GetNonControlledTemplateParameterIds(self):
+				return ['worksets'] if self.excluded else []
+
+		def view(identity, name, template_id):
+			return type('View', (object,), {
+				'Id': identity, 'Name': name, 'ViewTemplateId': template_id,
+			})()
+
+		templates = [
+			Template(1, 'Controls worksets', True, False),
+			Template(2, 'Excluded worksets', True, True),
+			Template(3, 'No workset setting', False, False),
+			Template(4, 'Unused', True, False),
+		]
+		views = [
+			view(10, 'Z view', 1),
+			view(11, 'A view', 1),
+			view(12, 'Excluded view', 2),
+			view(13, 'Unsupported view', 3),
+			view(14, 'No template', -1),
+		]
+		info = self.subjects['get_template_control_info'](views, templates)
+		self.assertIn('Controls worksets', info[10])
+		self.assertEqual(
+			info[1],
+			'Views with workset visibility controlled by this template:\nA view\nZ view',
+		)
+		self.assertTrue({12, 13, 14}.isdisjoint(info))
+		self.assertTrue({2, 3}.isdisjoint(info))
+		self.assertEqual(
+			info[4],
+			'No views have workset visibility controlled by this template.',
+		)
+
+	def test_info_icon_click_does_not_change_row_selection(self):
+		dialog = object.__new__(self.subjects['WorksetVisibilityDialog'])
+		dialog.selection_list = object()
+		toggle_type = self.subjects['ToggleButton']
+		toggle = toggle_type()
+		toggle.Tag = 'TemplateControlInfo'
+		toggle.IsChecked = False
+		args = type('MouseArgs', (object,), {'OriginalSource': toggle, 'Handled': False})()
+		scope = dialog._on_target_grid_preview_mouse_down.__func__.__globals__
+		scope['CheckBox'] = type('CheckBox', (object,), {})
+
+		dialog._on_target_grid_preview_mouse_down(None, args)
+		self.assertTrue(args.Handled)
+		self.assertTrue(toggle.IsChecked)
+		self.assertIsNone(dialog._pending_target_checkbox)
+
+	def test_name_column_info_icon_has_click_open_scrollable_details(self):
+		xaml_path = os.path.join(
+			os.path.dirname(os.path.dirname(__file__)),
+			'WorksetSelection.xaml',
+		)
+		root = ET.parse(xaml_path).getroot()
+		ns = {'wpf': 'http://schemas.microsoft.com/winfx/2006/xaml/presentation'}
+		column = root.find(".//wpf:DataGridTemplateColumn[@Header='NAME']", ns)
+		self.assertIsNotNone(column)
+		self.assertEqual(column.get('SortMemberPath'), 'Name')
+		icon = column.find(".//wpf:ToggleButton[@Tag='TemplateControlInfo']", ns)
+		self.assertIsNotNone(icon)
+		self.assertEqual(icon.get('Grid.Column'), '1')
+		popup = column.find('.//wpf:Popup', ns)
+		self.assertIn('IsChecked', popup.get('IsOpen'))
+		self.assertEqual(popup.get('StaysOpen'), 'False')
+		self.assertIsNotNone(popup.find('.//wpf:ScrollViewer', ns))
+		details = popup.find('.//wpf:TextBlock', ns)
+		self.assertEqual(details.get('Text'), '{Binding ControlInfo}')
 
 	def test_stage1_tickbox_updates_all_selected_rows(self):
 		SelectableViewItem = self.subjects['SelectableViewItem']
@@ -369,6 +456,7 @@ class WorksetVisibilityTests(unittest.TestCase):
 	def test_current_view_button_adds_missing_view_and_keeps_matching_filters(self):
 		dialog = object.__new__(self.subjects['WorksetVisibilityDialog'])
 		dialog.current_view = View('Current', Visibility.Visible)
+		dialog.template_control_info = {dialog.current_view.Id: 'Controlled by template'}
 		dialog.target_items = []
 		dialog._updating_selection_checks = False
 		dialog.filter_combo = type('Combo', (object,), {'SelectedIndex': 1})()
@@ -397,6 +485,7 @@ class WorksetVisibilityTests(unittest.TestCase):
 
 		dialog._on_current_view_clicked(None, None)
 		self.assertEqual(dialog._selected_target_views(), [dialog.current_view])
+		self.assertEqual(dialog.target_items[0].ControlInfo, 'Controlled by template')
 		self.assertEqual(scrolled, dialog.target_items)
 		self.assertEqual(dialog.filter_combo.SelectedIndex, 1)
 		self.assertEqual(dialog.view_type_filter_combo.SelectedIndex, 1)
@@ -1005,6 +1094,81 @@ class WorksetVisibilityTests(unittest.TestCase):
 		for binding in bindings.values():
 			self.assertIn('Mode=TwoWay', binding)
 			self.assertIn('UpdateSourceTrigger=PropertyChanged', binding)
+
+	def test_bulk_buttons_share_requested_column_geometry(self):
+		xaml_path = os.path.join(
+			os.path.dirname(os.path.dirname(__file__)),
+			'WorksetSelection.xaml',
+		)
+		root = ET.parse(xaml_path).getroot()
+		ns = {'wpf': 'http://schemas.microsoft.com/winfx/2006/xaml/presentation'}
+		name_key = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
+		bulk = {
+			element.get(name_key): element
+			for element in root.findall('.//wpf:ToggleButton', ns)
+			if element.get(name_key) in ('SetAllOnBtn', 'SetAllOffBtn', 'SetAllGlobalBtn')
+		}
+		column = root.find(".//wpf:DataGridTemplateColumn[@Header='REQUESTED CHANGE']", ns)
+		row_buttons = {
+			element.get('Content'): element
+			for element in column.findall('.//wpf:ToggleButton', ns)
+		}
+		for bulk_name, row_name in (
+			('SetAllOnBtn', 'On'), ('SetAllOffBtn', 'Off'), ('SetAllGlobalBtn', 'Global')
+		):
+			for property_name in ('Width', 'Margin'):
+				self.assertEqual(
+					bulk[bulk_name].get(property_name),
+					row_buttons[row_name].get(property_name),
+				)
+		toolbar = next(
+			grid for grid in root.findall('.//wpf:Grid', ns)
+			if grid.find(".//wpf:ToggleButton[@Content='On all']", ns) is not None
+			and len(grid.findall('./wpf:Grid.ColumnDefinitions/wpf:ColumnDefinition', ns)) == 4
+		)
+		definitions = toolbar.findall('./wpf:Grid.ColumnDefinitions/wpf:ColumnDefinition', ns)
+		for index in range(3):
+			self.assertEqual(
+				definitions[index].get('Width'),
+				'{Binding ElementName=WorksetGrid, Path=Columns[%d].ActualWidth}' % index,
+			)
+
+	def test_selection_and_requested_change_styles_match_design(self):
+		xaml_path = os.path.join(
+			os.path.dirname(os.path.dirname(__file__)),
+			'WorksetSelection.xaml',
+		)
+		root = ET.parse(xaml_path).getroot()
+		ns = {'wpf': 'http://schemas.microsoft.com/winfx/2006/xaml/presentation'}
+		key = '{http://schemas.microsoft.com/winfx/2006/xaml}Key'
+		brushes = {
+			brush.get(key): brush.get('Color')
+			for brush in root.findall('.//wpf:SolidColorBrush', ns)
+		}
+		self.assertEqual(brushes['SelectedRowBrush'], '#E8F3FA')
+		self.assertEqual(brushes['ReviewBrush'], '#FFF4DC')
+		self.assertEqual(brushes['ReviewTextBrush'], '#906018')
+
+		styles = root.findall('.//wpf:Style', ns)
+		cell_style = next(style for style in styles if style.get('TargetType') == 'DataGridCell')
+		selected = cell_style.find(
+			"./wpf:Style.Triggers/wpf:Trigger[@Property='IsSelected'][@Value='True']", ns
+		)
+		self.assertIsNotNone(selected)
+		selected_setters = {setter.get('Property'): setter.get('Value') for setter in selected}
+		self.assertEqual(selected_setters['Background'], '{StaticResource SelectedRowBrush}')
+		self.assertEqual(selected_setters['Foreground'], '{StaticResource NavyBrush}')
+
+		toggle_style = next(style for style in styles if style.get(key) == 'VisibilityToggleStyle')
+		checked = toggle_style.find(
+			".//wpf:Trigger[@Property='IsChecked'][@Value='True']", ns
+		)
+		self.assertIsNotNone(checked)
+		checked_setters = {setter.get('Property'): setter.get('Value') for setter in checked}
+		self.assertEqual(checked_setters['Background'], '{StaticResource ReviewBrush}')
+		self.assertEqual(checked_setters['Foreground'], '{StaticResource ReviewTextBrush}')
+		self.assertEqual(checked_setters['FontSize'], '11')
+		self.assertEqual(checked_setters['FontWeight'], 'Bold')
 
 
 if __name__ == '__main__':

@@ -9,6 +9,8 @@ clr.AddReference('PresentationCore')
 clr.AddReference('WindowsBase')
 
 from Autodesk.Revit.DB import (
+	BuiltInParameter,
+	ElementId,
 	FilteredElementCollector,
 	FilteredWorksetCollector,
 	View,
@@ -53,11 +55,14 @@ ALLOWED_TARGET_VIEW_TYPES = (
 
 
 class SelectableViewItem(INotifyPropertyChanged):
-	def __init__(self, element, item_type, view_type_name, selection_callback=None):
+	def __init__(self, element, item_type, view_type_name, selection_callback=None,
+	             control_info=None):
 		self.Element = element
 		self.Name = element.Name
 		self.ItemType = item_type
 		self.ViewTypeName = view_type_name
+		self.ControlInfo = control_info or ''
+		self.HasControlInfo = bool(control_info)
 		self._is_selected = False
 		self._selection_callback = selection_callback
 		self._changed_handlers = []
@@ -190,6 +195,39 @@ def get_all_views_and_templates(document):
 		except:
 			pass
 	return views, templates
+
+
+def get_template_control_info(views, templates):
+	worksets_parameter = ElementId(BuiltInParameter.VIS_GRAPHICS_WORKSETS)
+	controlling_templates = {}
+	controlled_views = {}
+	info_by_id = {}
+
+	for template in templates:
+		controlled_views[template.Id] = []
+		if (worksets_parameter in template.GetTemplateParameterIds()
+				and worksets_parameter not in template.GetNonControlledTemplateParameterIds()):
+			controlling_templates[template.Id] = template
+
+	for view in views:
+		template = controlling_templates.get(view.ViewTemplateId)
+		if template is not None:
+			controlled_views[template.Id].append(view.Name)
+			info_by_id[view.Id] = 'Workset visibility controlled by:\n{0}'.format(
+				template.Name
+			)
+
+	for template in controlling_templates.values():
+		names = sorted(controlled_views[template.Id], key=lambda name: name.lower())
+		if names:
+			info_by_id[template.Id] = 'Views with workset visibility controlled by this template:\n{0}'.format(
+				'\n'.join(names)
+			)
+		else:
+			info_by_id[template.Id] = (
+				'No views have workset visibility controlled by this template.'
+			)
+	return info_by_id
 
 
 def get_user_worksets(document):
@@ -419,6 +457,7 @@ class WorksetVisibilityDialog(object):
 		self.apply_btn = self.window.FindName('ApplyBtn')
 
 		self.views, self.templates = get_all_views_and_templates(doc)
+		self.template_control_info = get_template_control_info(self.views, self.templates)
 		self.current_view = uidoc.ActiveView
 		self.current_view_btn.IsEnabled = (
 			self.current_view is not None
@@ -511,6 +550,7 @@ class WorksetVisibilityDialog(object):
 				item = SelectableViewItem(
 					element, item_type, view_type_name,
 					self._on_target_selection_check_changed,
+					self.template_control_info.get(element.Id),
 				)
 				item._is_selected = is_selected
 				self.target_items.append(item)
@@ -524,6 +564,7 @@ class WorksetVisibilityDialog(object):
 			item = SelectableViewItem(
 				self.current_view, 'View', get_view_type_name(self.current_view),
 				self._on_target_selection_check_changed,
+				self.template_control_info.get(self.current_view.Id),
 			)
 			self.target_items.append(item)
 
@@ -575,6 +616,10 @@ class WorksetVisibilityDialog(object):
 		while source is not None and source != self.selection_list:
 			if isinstance(source, CheckBox):
 				self._pending_target_checkbox = source.DataContext
+				return
+			if isinstance(source, ToggleButton) and source.Tag == 'TemplateControlInfo':
+				source.IsChecked = not source.IsChecked
+				args.Handled = True
 				return
 			source = VisualTreeHelper.GetParent(source)
 

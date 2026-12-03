@@ -21,6 +21,9 @@
         <SolidColorBrush x:Key="MutedBrush" Color="#506678"/>
         <SolidColorBrush x:Key="OrangeBrush" Color="#BD5400"/>
         <SolidColorBrush x:Key="OrangeDarkBrush" Color="#A64F0A"/>
+        <SolidColorBrush x:Key="SelectedRowBrush" Color="#E8F3FA"/>
+        <SolidColorBrush x:Key="ReviewBrush" Color="#FFF4DC"/>
+        <SolidColorBrush x:Key="ReviewTextBrush" Color="#906018"/>
         <SolidColorBrush x:Key="SelectorBorderBrush" Color="#D8E2E9"/>
         <SolidColorBrush x:Key="SelectorTextBrush" Color="#172838"/>
 
@@ -338,13 +341,14 @@
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="ToggleFace"
                                         Property="Background"
-                                        Value="{StaticResource BlueSoftBrush}"/>
+                                        Value="{StaticResource ReviewBrush}"/>
                                 <Setter TargetName="ToggleFace"
                                         Property="BorderBrush"
-                                        Value="{StaticResource BlueBrush}"/>
+                                        Value="{StaticResource ReviewBrush}"/>
                                 <Setter Property="Foreground"
-                                        Value="{StaticResource BlueDarkBrush}"/>
-                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                        Value="{StaticResource ReviewTextBrush}"/>
+                                <Setter Property="FontSize" Value="11"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="ToggleFace"
@@ -360,6 +364,12 @@
         </Style>
 
         <Style TargetType="DataGrid">
+            <Style.Resources>
+                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#E8F3FA"/>
+                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#E8F3FA"/>
+                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#172838"/>
+                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#172838"/>
+            </Style.Resources>
             <Setter Property="Background" Value="White"/>
             <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
@@ -388,10 +398,51 @@
             <Setter Property="Padding" Value="8,6"/>
             <Setter Property="Foreground" Value="{StaticResource NavyBrush}"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{StaticResource SelectedRowBrush}"/>
+                    <Setter Property="Foreground" Value="{StaticResource NavyBrush}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="GridTextStyle" TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="TemplateInfoButtonStyle" TargetType="ToggleButton">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Setter Property="Foreground" Value="#24765B"/>
+            <Setter Property="FontSize" Value="16.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontStyle" Value="Normal"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="InfoFace" Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent" BorderThickness="1" CornerRadius="3">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="InfoFace" Property="BorderBrush"
+                                        Value="{StaticResource BlueDarkBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasControlInfo}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ItemType}" Value="Template">
+                    <Setter Property="Foreground" Value="{StaticResource ReviewTextBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </Window.Resources>
 
@@ -610,10 +661,52 @@
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="NAME"
-                                                    Binding="{Binding Name}"
-                                                        Width="*"
-                                                        ElementStyle="{StaticResource GridTextStyle}"/>
+                                <DataGridTemplateColumn Header="NAME" Width="*"
+                                                        SortMemberPath="Name">
+                                    <DataGridTemplateColumn.CellStyle>
+                                        <Style TargetType="DataGridCell"
+                                               BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        </Style>
+                                    </DataGridTemplateColumn.CellStyle>
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Name}"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <ToggleButton x:Name="TemplateInfoButton"
+                                                              Grid.Column="1"
+                                                              Width="24" Height="24"
+                                                              Content="&#x24D8;"
+                                                              Tag="TemplateControlInfo"
+                                                              Style="{StaticResource TemplateInfoButtonStyle}"
+                                                              AutomationProperties.Name="Show workset template control details"/>
+                                                <Popup Placement="Bottom"
+                                                       PlacementTarget="{Binding ElementName=TemplateInfoButton}"
+                                                       IsOpen="{Binding IsChecked, ElementName=TemplateInfoButton, Mode=TwoWay}"
+                                                       StaysOpen="False"
+                                                       AllowsTransparency="True">
+                                                    <Border Background="White"
+                                                            BorderBrush="{StaticResource LineBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="6" Padding="10">
+                                                        <ScrollViewer MaxHeight="240" MaxWidth="420"
+                                                                      VerticalScrollBarVisibility="Auto">
+                                                            <TextBlock Text="{Binding ControlInfo}"
+                                                                       Foreground="{StaticResource NavyBrush}"
+                                                                       TextWrapping="Wrap"/>
+                                                        </ScrollViewer>
+                                                    </Border>
+                                                </Popup>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="KIND"
                                                     Binding="{Binding ItemType}"
                                                         Width="120"
@@ -664,33 +757,33 @@
                             </ScrollViewer>
                         </Border>
 
-                        <Grid Grid.Row="2" Margin="0,0,0,10">
+                        <Grid Grid.Row="2" Margin="1,0,1,10">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="{Binding ElementName=WorksetGrid, Path=Columns[0].ActualWidth}"/>
+                                <ColumnDefinition Width="{Binding ElementName=WorksetGrid, Path=Columns[1].ActualWidth}"/>
+                                <ColumnDefinition Width="{Binding ElementName=WorksetGrid, Path=Columns[2].ActualWidth}"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBox x:Name="SearchBox" Grid.Column="0"
+                            <TextBox x:Name="SearchBox" Grid.Column="0" Grid.ColumnSpan="2"
+                                     Margin="0,0,10,0"
                                      Style="{StaticResource SearchTextBoxStyle}"
                                      ToolTip="Filter worksets by name."
                                      AutomationProperties.Name="Search worksets"/>
-                            <WrapPanel Grid.Column="1"
-                                       HorizontalAlignment="Right"
-                                       Margin="10,0,0,0">
+                            <StackPanel Grid.Column="2" Orientation="Horizontal"
+                                        HorizontalAlignment="Center">
                                 <ToggleButton x:Name="SetAllOnBtn"
                                         Content="On all"
                                         Style="{StaticResource VisibilityToggleStyle}"
-                                        MinHeight="36"
-                                        Margin="0,0,6,0"/>
+                                        MinHeight="36" Width="66" Margin="1"/>
                                 <ToggleButton x:Name="SetAllOffBtn"
                                         Content="Off all"
                                         Style="{StaticResource VisibilityToggleStyle}"
-                                        MinHeight="36"
-                                        Margin="0,0,6,0"/>
+                                        MinHeight="36" Width="66" Margin="1"/>
                                 <ToggleButton x:Name="SetAllGlobalBtn"
                                         Content="Global all"
                                         Style="{StaticResource VisibilityToggleStyle}"
-                                        MinHeight="36" Margin="0"/>
-                            </WrapPanel>
+                                        MinHeight="36" Width="66" Margin="1"/>
+                            </StackPanel>
                         </Grid>
 
                         <DataGrid Grid.Row="3" x:Name="WorksetGrid"
@@ -719,17 +812,26 @@
                                                     ElementStyle="{StaticResource GridTextStyle}"/>
                                 <DataGridTemplateColumn Header="REQUESTED CHANGE"
                                                         Width="210">
+                                    <DataGridTemplateColumn.CellStyle>
+                                        <Style TargetType="DataGridCell"
+                                               BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                            <Setter Property="Padding" Value="3,6"/>
+                                        </Style>
+                                    </DataGridTemplateColumn.CellStyle>
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal"
                                                         HorizontalAlignment="Center">
                                                 <ToggleButton Content="On"
+                                                              Width="66" Margin="1"
                                                               Style="{StaticResource VisibilityToggleStyle}"
                                                               IsChecked="{Binding IsOn, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                                 <ToggleButton Content="Off"
+                                                              Width="66" Margin="1"
                                                               Style="{StaticResource VisibilityToggleStyle}"
                                                               IsChecked="{Binding IsOff, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                                 <ToggleButton Content="Global"
+                                                              Width="66" Margin="1"
                                                               Style="{StaticResource VisibilityToggleStyle}"
                                                               IsChecked="{Binding IsGlobal, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                             </StackPanel>
