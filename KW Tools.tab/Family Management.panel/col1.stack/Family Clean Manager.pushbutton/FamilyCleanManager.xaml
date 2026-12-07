@@ -61,6 +61,43 @@
                 </Grid>
             </TabItem>
 
+            <TabItem Header="Line Patterns">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="btnDeleteLinePatterns" Content="Delete Selected" Width="130" Margin="0,0,8,0" Click="on_delete_line_patterns_click"/>
+                        <Button x:Name="btnRefreshLinePatterns" Content="Refresh" Width="100" Click="on_analyze_click"/>
+                    </StackPanel>
+                    <TextBlock Grid.Row="1" Margin="0,0,0,8" TextWrapping="Wrap"
+                               Text="Warning indicates category graphics references, including Object Styles, line styles and hidden categories. Other uses, including view overrides, are not checked. Deleting a pattern affects all its assignments."/>
+                    <TextBlock Grid.Row="2" x:Name="txtLinePatternStatus" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                    <DataGrid Grid.Row="3" x:Name="lstLinePatterns" AutoGenerateColumns="False"
+                              IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow"
+                              CanUserAddRows="False" CanUserDeleteRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="180"/>
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="80"/>
+                            <DataGridTextColumn Header="Object Type" Binding="{Binding ObjectType}" Width="150"/>
+                            <DataGridTemplateColumn Header="Category" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ScrollViewer MaxHeight="100" VerticalScrollBarVisibility="Auto"
+                                                      HorizontalScrollBarVisibility="Auto">
+                                            <TextBlock Text="{Binding Category}"/>
+                                        </ScrollViewer>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+
             <TabItem Header="Subcategories">
                 <Grid Margin="8">
                     <Grid.RowDefinitions>

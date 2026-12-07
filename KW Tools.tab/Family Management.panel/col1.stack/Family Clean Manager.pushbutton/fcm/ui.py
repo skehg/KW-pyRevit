@@ -40,12 +40,26 @@ class FamilyCleanManagerWindow(forms.WPFWindow):
         self._rows = self._vm.analyze_family()
         self._set_rows(self.lstMaterials, self._rows.get("materials", []))
         self._set_rows(self.lstFillPatterns, self._rows.get("fill_patterns", []))
+        self._set_rows(self.lstLinePatterns, self._rows.get("line_patterns", []))
         self._set_rows(self.lstSubcategories, self._rows.get("subcategories", []))
         self._set_rows(self.lstDwgs, self._rows.get("dwg_imports", []))
         self._set_rows(self.lstNestedFamilies, self._rows.get("nested_families", []))
         self._refresh_fill_pattern_options()
+        line_pattern_error = self._rows.get("line_pattern_error")
+        if line_pattern_error is not None:
+            self.txtLinePatternStatus.Text = "Scan failed; deletion is unavailable: {0}".format(
+                line_pattern_error
+            )
+        elif not self._rows.get("line_patterns"):
+            self.txtLinePatternStatus.Text = "No line patterns found."
+        else:
+            self.txtLinePatternStatus.Text = ""
         if self._vm.get_active_family_doc() is None:
             self.txtStatus.Text = "No active family document. Activate a family and click Analyse Family."
+        elif line_pattern_error is not None:
+            self.txtStatus.Text = "Line pattern scan failed; deletion is unavailable: {0}".format(
+                line_pattern_error
+            )
         else:
             self.txtStatus.Text = "Family analysis completed."
 
@@ -73,6 +87,29 @@ class FamilyCleanManagerWindow(forms.WPFWindow):
 
     def on_delete_fill_patterns_click(self, sender, args):
         self._run_delete(self._selected_rows(self.lstFillPatterns), "Delete Fill Patterns")
+
+    def on_delete_line_patterns_click(self, sender, args):
+        rows = self._selected_rows(self.lstLinePatterns)
+        if not rows:
+            self.txtStatus.Text = "Select line patterns to delete."
+            return
+        if not forms.alert(
+            "Delete {0} selected line pattern(s)?\n\n"
+            "Deleting a pattern affects all of its assignments, including Object Styles and line styles. "
+            "Revit may reset or alter those assignments. Other references, such as view overrides, "
+            "are not checked and may also be affected.".format(len(rows)),
+            yes=True,
+            no=True,
+        ):
+            return
+        try:
+            count = self._vm.delete_line_patterns(rows)
+        except Exception as ex:
+            forms.alert("Line pattern deletion did not complete successfully. Check the family state.\n\n{0}".format(str(ex)))
+            self.txtStatus.Text = "Line pattern deletion failed."
+            return
+        self._analyze()
+        self.txtStatus.Text = "Deleted {0} selected line pattern(s).".format(count)
 
     def on_delete_subcategories_click(self, sender, args):
         self._run_delete(self._selected_rows(self.lstSubcategories), "Delete Subcategories")

@@ -4,9 +4,11 @@ from Autodesk.Revit.DB import FilteredElementCollector, FillPatternElement
 
 from fcm.actions.delete_action import DeleteElementsAction
 from fcm.actions.fill_pattern_replace_action import FillPatternReplaceAction
+from fcm.actions.line_pattern_delete_action import delete_line_patterns
 from fcm.scanners.dwg_scanner import DWGScanner
 from fcm.scanners.fill_pattern_scanner import FillPatternScanner
 from fcm.scanners.material_scanner import MaterialScanner
+from fcm.scanners.line_pattern_scanner import LinePatternScanner
 from fcm.scanners.nested_family_scanner import NestedFamilyScanner
 from fcm.scanners.subcategory_scanner import SubcategoryScanner
 
@@ -18,6 +20,14 @@ class IssueRow(object):
         self.Severity = issue.severity
         self.Notes = issue.notes
         self.DisplayLabel = "{0} | {1} | {2}".format(issue.name, issue.severity, issue.notes)
+
+
+class LinePatternRow(IssueRow):
+    def __init__(self, issue):
+        IssueRow.__init__(self, issue)
+        self.Status = "Warning" if issue.metadata["has_references"] else "Ready"
+        self.ObjectType = issue.metadata["object_types"]
+        self.Category = issue.metadata["categories"]
 
 
 class FillPatternOption(object):
@@ -38,6 +48,7 @@ class FamilyCleanManagerViewModel(object):
         self._scanners = {
             "materials": MaterialScanner(),
             "fill_patterns": FillPatternScanner(),
+            "line_patterns": LinePatternScanner(),
             "subcategories": SubcategoryScanner(),
             "dwg_imports": DWGScanner(),
             "nested_families": NestedFamilyScanner(deep_scan=False),
@@ -64,14 +75,26 @@ class FamilyCleanManagerViewModel(object):
             return {
                 "materials": [],
                 "fill_patterns": [],
+                "line_patterns": [],
                 "subcategories": [],
                 "dwg_imports": [],
                 "nested_families": [],
             }
 
+        try:
+            line_patterns = [
+                LinePatternRow(issue) for issue in self._scanners["line_patterns"].scan(doc)
+            ]
+            line_pattern_error = None
+        except Exception as ex:
+            line_patterns = []
+            line_pattern_error = str(ex)
+
         return {
             "materials": self._to_rows(self._scanners["materials"].scan(doc)),
             "fill_patterns": self._to_rows(self._scanners["fill_patterns"].scan(doc)),
+            "line_patterns": line_patterns,
+            "line_pattern_error": line_pattern_error,
             "subcategories": self._to_rows(self._scanners["subcategories"].scan(doc)),
             "dwg_imports": self._to_rows(self._scanners["dwg_imports"].scan(doc)),
             "nested_families": self._to_rows(self._scanners["nested_families"].scan(doc)),
@@ -97,6 +120,12 @@ class FamilyCleanManagerViewModel(object):
 
         action = DeleteElementsAction(transaction_name)
         return action.delete(doc, element_ids)
+
+    def delete_line_patterns(self, rows):
+        doc = self.get_active_family_doc()
+        if doc is None or not doc.Equals(self.doc):
+            raise ValueError("The active family has changed. Close and reopen the manager.")
+        return delete_line_patterns(doc, rows)
 
     def replace_fill_patterns(self, rows, replacement_id):
         doc = self.get_active_family_doc()

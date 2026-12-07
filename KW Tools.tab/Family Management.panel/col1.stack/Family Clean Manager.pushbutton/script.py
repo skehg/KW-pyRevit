@@ -2,7 +2,8 @@
 __title__ = "Family Clean Manager"
 __min_revit_ver__ = 2023
 __version__ = "1.0"
-__doc__ = """Family Clean Manager (Phase 1)
+__doc__ = """Family Clean Manager
+Target: IronPython 2.7 and Revit 2023 or later.
 Analyse and manually clean family content with explicit user actions.
 """
 
