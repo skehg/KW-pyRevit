@@ -149,40 +149,45 @@ def _compatible_view(source_view, target_view):
     return _same_view_orientation(source_view, target_view)
 
 
-def _matching_dimensions_by_view(doc, reference_data):
+def _is_matching_dimension(doc, dimension, reference_data):
+    try:
+        if dimension.DimensionShape != DB.DimensionShape.Linear:
+            return False
+        candidate_data = _datum_reference_data(doc, dimension)
+    except Exception:
+        return False
+    return (
+        candidate_data["signature"] == reference_data["signature"]
+        and candidate_data["datum_type"] == reference_data["datum_type"]
+    )
+
+
+def _matching_dimensions_by_view(doc, reference_data, view_ids):
     matches = {}
+    if not view_ids:
+        return matches
     dimensions = (
         DB.FilteredElementCollector(doc)
         .OfClass(DB.Dimension)
         .WhereElementIsNotElementType()
     )
     for dimension in dimensions:
+        # Check the cheap owner view first so references are only resolved
+        # for dimensions in compatible views.
         try:
-            if dimension.DimensionShape != DB.DimensionShape.Linear:
-                continue
-            candidate_data = _datum_reference_data(doc, dimension)
-            if candidate_data["signature"] != reference_data["signature"]:
-                continue
-            if candidate_data["datum_type"] != reference_data["datum_type"]:
-                continue
-            view = dimension.View
-            if view is None:
-                continue
-            matches.setdefault(view.UniqueId, []).append(dimension)
-        except DatumDimensionError:
-            continue
+            owner_view_id = dimension.OwnerViewId
         except Exception:
             continue
+        if owner_view_id not in view_ids:
+            continue
+        if not _is_matching_dimension(doc, dimension, reference_data):
+            continue
+        matches.setdefault(owner_view_id, []).append(dimension)
     return matches
 
 
-def _candidate_rows(doc, source_view, source_dimension, reference_data,
-                    source_direction):
-    matches_by_view = _matching_dimensions_by_view(
-        doc,
-        reference_data,
-    )
-    rows = []
+def _compatible_views(doc, source_view):
+    compatible = []
     views = (
         DB.FilteredElementCollector(doc)
         .OfClass(DB.View)
@@ -190,12 +195,24 @@ def _candidate_rows(doc, source_view, source_dimension, reference_data,
     )
     for view in views:
         try:
-            if not _compatible_view(source_view, view):
-                continue
+            if _compatible_view(source_view, view):
+                compatible.append(view)
         except Exception:
             continue
+    return compatible
 
-        matching = matches_by_view.get(view.UniqueId, [])
+
+def _candidate_rows(doc, source_view, source_dimension, reference_data,
+                    source_direction):
+    views = _compatible_views(doc, source_view)
+    matches_by_view = _matching_dimensions_by_view(
+        doc,
+        reference_data,
+        set(view.Id for view in views),
+    )
+    rows = []
+    for view in views:
+        matching = matches_by_view.get(view.Id, [])
         dimension = matching[0] if len(matching) == 1 else None
         has_matching_dimension = bool(matching)
         if not matching:
@@ -250,7 +267,18 @@ def _validate_targets(selected_rows, source_dimension, reference_data):
         raise DatumDimensionError(
             "The source dimension is no longer available."
         )
-    matches_by_view = _matching_dimensions_by_view(doc, reference_data)
+    for row in selected_rows:
+        if not row.View.IsValidObject:
+            raise DatumDimensionError(
+                "The target view {} is no longer available.".format(
+                    row.ViewName
+                )
+            )
+    matches_by_view = _matching_dimensions_by_view(
+        doc,
+        reference_data,
+        set(row.View.Id for row in selected_rows),
+    )
     prepared = []
     for row in selected_rows:
         dimension = doc.GetElement(row.Dimension.Id) if row.Dimension else None
@@ -258,7 +286,7 @@ def _validate_targets(selected_rows, source_dimension, reference_data):
             raise DatumDimensionError(
                 "A selected target dimension is no longer available."
             )
-        current_matches = matches_by_view.get(row.View.UniqueId, [])
+        current_matches = matches_by_view.get(row.View.Id, [])
         if (
                 len(current_matches) != 1
                 or current_matches[0].Id != dimension.Id):

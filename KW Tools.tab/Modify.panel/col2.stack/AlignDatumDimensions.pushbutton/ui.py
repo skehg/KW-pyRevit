@@ -9,7 +9,10 @@ clr.AddReference("WindowsBase")
 from System import Boolean, Int32, String
 from System.Data import DataTable
 from System.IO import File
+from System.Windows.Controls import CheckBox
+from System.Windows.Input import Key
 from System.Windows.Markup import XamlReader
+from System.Windows.Media import VisualTreeHelper
 from pyrevit import forms
 
 
@@ -44,10 +47,15 @@ class AlignDatumDimensionsWindow(object):
             (index, row) for index, row in enumerate(self._all_rows)
         )
         self._result = None
+        self._updating_checks = False
+        self._table = self._create_table()
+        self._table.ColumnChanged += self.on_check_changed
         self.txtSearch.TextChanged += self.on_search_changed
         self.chkShowAllViews.Checked += self.on_show_all_changed
         self.chkShowAllViews.Unchecked += self.on_show_all_changed
         self.btnSelectAll.Click += self.on_select_all
+        self.viewGrid.PreviewMouseLeftButtonDown += self.on_grid_mouse_down
+        self.viewGrid.PreviewKeyDown += self.on_grid_key_down
         self.btnApply.Click += self.on_apply
         cancel_button = self._window.FindName("btnCancel")
         if cancel_button is not None:
@@ -84,8 +92,7 @@ class AlignDatumDimensionsWindow(object):
             ]
         return rows
 
-    def _refresh_rows(self):
-        visible_rows = self._visible_rows()
+    def _create_table(self):
         table = DataTable()
         table.Columns.Add("RowId", Int32)
         table.Columns.Add("ViewName", String)
@@ -93,19 +100,33 @@ class AlignDatumDimensionsWindow(object):
         table.Columns.Add("ScaleLabel", String)
         table.Columns.Add("Status", String)
         table.Columns.Add("IsReady", Boolean)
-        for row in visible_rows:
+        table.Columns.Add("IsChecked", Boolean)
+        for key, row in sorted(self._rows_by_key.items()):
             data_row = table.NewRow()
-            data_row["RowId"] = next(
-                key for key, value in self._rows_by_key.items()
-                if value is row
-            )
+            data_row["RowId"] = key
             data_row["ViewName"] = row.ViewName
             data_row["ViewTypeName"] = row.ViewTypeName
             data_row["ScaleLabel"] = row.ScaleLabel
             data_row["Status"] = row.Status
             data_row["IsReady"] = row.IsReady
+            data_row["IsChecked"] = False
             table.Rows.Add(data_row)
-        self.viewGrid.ItemsSource = table.DefaultView
+        return table
+
+    def _refresh_rows(self):
+        visible_rows = self._visible_rows()
+        visible_ids = set(id(row) for row in visible_rows)
+        keys = [
+            str(key) for key, row in self._rows_by_key.items()
+            if id(row) in visible_ids
+        ]
+        self._table.DefaultView.RowFilter = (
+            "RowId IN ({})".format(",".join(keys)) if keys else "1 = 0"
+        )
+        self.viewGrid.ItemsSource = self._table.DefaultView
+        self._update_summary()
+
+    def _update_summary(self):
         ready_count = len([row for row in self._all_rows if row.IsReady])
         matching_count = len([
             row for row in self._all_rows
@@ -113,14 +134,62 @@ class AlignDatumDimensionsWindow(object):
         ])
         hidden_count = len(self._all_rows) - matching_count
         self.txtSummary.Text = (
-            "{0} of {1} compatible view(s) shown; {2} ready. "
+            "{0} of {1} compatible view(s) shown; {2} ready; {4} checked. "
             "{3} without a match hidden."
         ).format(
-            len(visible_rows),
+            self._table.DefaultView.Count,
             len(self._all_rows),
             ready_count,
             hidden_count if not bool(self.chkShowAllViews.IsChecked) else 0,
+            len(self._checked_rows()),
         )
+
+    def _checked_rows(self):
+        # DataRowCollection enumeration fails in the deployed IronPython runtime.
+        return [
+            self._rows_by_key[int(item["RowId"])]
+            for item in (
+                self._table.Rows[index]
+                for index in range(self._table.Rows.Count)
+            )
+            if bool(item["IsReady"]) and bool(item["IsChecked"])
+        ]
+
+    def _set_checked(self, items, value):
+        self._updating_checks = True
+        try:
+            for item in items:
+                if bool(item["IsReady"]):
+                    item["IsChecked"] = value
+        finally:
+            self._updating_checks = False
+        self._update_summary()
+
+    def _toggle_item(self, item):
+        selected = list(self.viewGrid.SelectedItems)
+        items = selected if item in selected else [item]
+        self._set_checked(items, not bool(item["IsChecked"]))
+
+    def on_check_changed(self, sender, args):
+        if not self._updating_checks and args.Column.ColumnName == "IsChecked":
+            self._update_summary()
+
+    def on_grid_mouse_down(self, sender, args):
+        source = args.OriginalSource
+        while source is not None and source != self.viewGrid:
+            if isinstance(source, CheckBox):
+                item = source.DataContext
+                if item is not None and bool(item["IsReady"]):
+                    # Consume the gesture before DataGrid collapses the range.
+                    args.Handled = True
+                    self._toggle_item(item)
+                return
+            source = VisualTreeHelper.GetParent(source)
+
+    def on_grid_key_down(self, sender, args):
+        if args.Key == Key.Space and self.viewGrid.CurrentItem is not None:
+            args.Handled = True
+            self._toggle_item(self.viewGrid.CurrentItem)
 
     def on_search_changed(self, sender, args):
         self._refresh_rows()
@@ -133,15 +202,13 @@ class AlignDatumDimensionsWindow(object):
         for item in self.viewGrid.Items:
             if bool(item["IsReady"]):
                 self.viewGrid.SelectedItems.Add(item)
+        self._set_checked(list(self.viewGrid.SelectedItems), True)
 
     def on_apply(self, sender, args):
-        selected = []
-        for item in self.viewGrid.SelectedItems:
-            if bool(item["IsReady"]):
-                selected.append(self._rows_by_key[int(item["RowId"])])
+        selected = self._checked_rows()
         if not selected:
             forms.alert(
-                "Select at least one ready target view.",
+                "Tick at least one ready target view.",
                 title="Align Datum Dimensions",
             )
             return

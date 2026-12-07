@@ -34,11 +34,12 @@
                            Foreground="#202020"/>
                 <TextBlock x:Name="txtSource"
                            Margin="0,4,0,0"
+                           TextTrimming="CharacterEllipsis"
                            Foreground="#555"/>
             </StackPanel>
             <Button Grid.Column="1"
                     x:Name="btnSelectAll"
-                    Content="Select All Ready"
+                    Content="Tick All Ready"
                     Width="120"
                     Height="28"
                     Margin="12,0,0,0"/>
@@ -80,6 +81,18 @@
                 </Style>
             </DataGrid.RowStyle>
             <DataGrid.Columns>
+                <DataGridTemplateColumn Header="Use"
+                                        Width="45"
+                                        SortMemberPath="IsChecked">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Tick or untick this view, or all highlighted views."/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Target View"
                                     Binding="{Binding ViewName}"
                                     Width="*"
@@ -100,7 +113,7 @@
             <TextBlock DockPanel.Dock="Left"
                        VerticalAlignment="Center"
                        Foreground="#777"
-                       Text="Use Ctrl or Shift to select multiple target views."/>
+                       Text="Ctrl/Shift: select rows. Space or checkbox: tick/untick."/>
             <StackPanel DockPanel.Dock="Right"
                         Orientation="Horizontal"
                         HorizontalAlignment="Right">

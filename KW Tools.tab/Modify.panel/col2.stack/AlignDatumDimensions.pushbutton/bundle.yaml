@@ -2,6 +2,9 @@ title: Align Datum Dimensions
 tooltip: >
   Align matching grid or level dimensions to the position of one selected
   source dimension in compatible views at the same scale.
+  Tick target views to process. Use Ctrl or Shift to highlight multiple rows,
+  then tick or untick them together with a checkbox or Space.
+  Checked views are retained when filtering the list.
 author: Kent Watson
 context: selection
 min_revit_version: 2023
