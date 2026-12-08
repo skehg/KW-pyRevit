@@ -24,7 +24,7 @@ except Exception as exc:
         "Microsoft WebView2 WPF assemblies are not available to Revit: {0}".format(exc)
     )
 
-from core.apply_changes import apply_changes
+from core.apply_changes import ApplyCancelled, apply_changes
 from core.column_builder import project_rows
 from core.element_refs import ReferenceCatalog
 from core.extract import extract_rows
@@ -33,6 +33,7 @@ from core.selection import resolve_elements_by_id
 from core.workbook_builder import build_import_workbook
 from core.xlsx_import import diff_xlsx, read_import_plan
 from ui.import_dialogs import open_with_shell, pick_xlsx, report_import_issues
+from ui.apply_progress import ApplyProgressDialog
 from ui.preset_dialogs import save_from_grid
 from ui.workflow import run_wizard
 from core.types import element_id_value
@@ -100,6 +101,7 @@ class _WorkbookEventHandler(IExternalEventHandler):
         self.pending = None
         if request is None:
             return
+        progress = None
         try:
             doc = application.ActiveUIDocument.Document
             if not doc.Equals(self.document):
@@ -107,8 +109,21 @@ class _WorkbookEventHandler(IExternalEventHandler):
                     "Switch back to the document used to open this ExcelLink workbook."
                 )
             if request["type"] == "apply":
-                result = apply_changes(doc, request.get("changes", []))
-                removed = self._refresh(doc)
+                progress = ApplyProgressDialog(self.window)
+
+                def apply_and_refresh(dialog):
+                    result = apply_changes(
+                        doc, request.get("changes", []),
+                        checkpoint=dialog.check_cancel,
+                        before_commit=dialog.begin_commit,
+                    )
+                    return result, self._refresh(doc)
+
+                try:
+                    result, removed = progress.run(apply_and_refresh)
+                except ApplyCancelled:
+                    self.window._post({"type": "applyCancelled"})
+                    return
                 self.window._post({
                     "type": "applied",
                     "result": result,
@@ -166,7 +181,7 @@ class _WorkbookEventHandler(IExternalEventHandler):
                     "removedElements": removed,
                 })
         except Exception as exc:
-            details = traceback.format_exc()
+            details = (progress.error_traceback if progress is not None else "") or traceback.format_exc()
             _LOGGER.error("KW ExcelLink Revit operation failed:\n{0}".format(details))
             output = script.get_output()
             output.print_md("## KW ExcelLink {0} failed".format(request.get("type")))

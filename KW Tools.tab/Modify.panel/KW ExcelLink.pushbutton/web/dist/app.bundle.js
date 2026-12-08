@@ -52881,6 +52881,11 @@
 
 	  // ------------------------------------------------------------ apply/save
 
+	  function setApplyingChanges(busy) {
+	    applyingChanges = busy;
+	    document.getElementById("grid").inert = busy;
+	  }
+
 	  function sendApply(hiddenKeys) {
 	    if (typeNameConflicts.size) { showStatus(""); return; }
 	    var hiddenSet = new Set(hiddenKeys);
@@ -52898,10 +52903,17 @@
 	        "Clear the filters and apply the complete rename batch.", true);
 	      return;
 	    }
-	    applyingChanges = true;
-	    post({ type: "apply", changes: changes });
+	    setApplyingChanges(true);
 	    applyButton.disabled = true;
 	    showStatus("Applying " + changes.length + " change(s) in Revit…");
+	    try {
+	      post({ type: "apply", changes: changes });
+	    } catch (error) {
+	      setApplyingChanges(false);
+	      reportChangeCount();
+	      showStatus("Could not apply changes: " + error.message, true);
+	      console.error(error);
+	    }
 	  }
 
 	  // Re-adds changes that were held back at Apply onto the refreshed workbook.
@@ -53309,7 +53321,7 @@
 	        document.body.inert = false;
 	      }
 	      if (message.type === "workbook" || message.type === "applied") {
-	        applyingChanges = false;
+	        setApplyingChanges(false);
 	        importButton.disabled = false;
 	        applyButton.disabled = false;
 	        clearEditHistory();
@@ -53354,10 +53366,15 @@
 	          showStatus("Reloaded from Revit. " + message.removedElements +
 	            " deleted element(s) were removed from the grid.");
 	        }
+	      } else if (message.type === "applyCancelled") {
+	        setApplyingChanges(false);
+	        carryOver = [];
+	        reportChangeCount();
+	        showStatus("Apply canceled. No changes were committed; your grid edits are still pending.");
 	      } else if (message.type === "wizardCancelled") {
 	        showStatus("Wizard canceled. The grid and unapplied changes are unchanged.");
 	      } else if (message.type === "error") {
-	        applyingChanges = false;
+	        setApplyingChanges(false);
 	        carryOver = [];
 	        if (message.typeNames && workbook) {
 	          workbook.sheets.forEach(function (sheet) { sheet.typeNames = message.typeNames; });

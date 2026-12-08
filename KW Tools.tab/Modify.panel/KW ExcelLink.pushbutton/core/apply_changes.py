@@ -32,6 +32,10 @@ _FAMILY_LEVEL_BUILTIN = int(BuiltInParameter.FAMILY_LEVEL_PARAM)
 _HEIGHT_TOLERANCE = 0.0033
 
 
+class ApplyCancelled(Exception):
+    """The user stopped the batch before it committed."""
+
+
 def _group_changes(changes):
     type_changes = {}
     instance_changes = {}
@@ -206,7 +210,7 @@ def _format_length(doc, value):
         return "{0:.3f} ft".format(value)
 
 
-def _check_moved_inserts(doc, moved_inserts):
+def _check_moved_inserts(doc, moved_inserts, checkpoint=None):
     """Reject level moves that would lift a door/window out of its wall.
 
     A wall insert keeps its sill height when its level changes, so it moves
@@ -217,6 +221,8 @@ def _check_moved_inserts(doc, moved_inserts):
     doc.Regenerate()
     problems = []
     for insert_id, level_id in moved_inserts:
+        if checkpoint is not None:
+            checkpoint()
         insert = doc.GetElement(insert_id)
         host = insert.Host if insert is not None else None
         if host is None:
@@ -300,8 +306,10 @@ def _apply_parameter_change(catalog, element, parameter, change):
         _set_parameter_value(parameter, change.get("value"), catalog.units)
 
 
-def _apply_type_changes(doc, grouped_changes, catalog):
+def _apply_type_changes(doc, grouped_changes, catalog, checkpoint=None):
     for (element_id, parameter_name), change in grouped_changes.items():
+        if checkpoint is not None:
+            checkpoint()
         element = doc.GetElement(make_element_id(element_id))
         if element is None:
             raise ValueError("Type element {0} no longer exists.".format(element_id))
@@ -322,9 +330,11 @@ def _apply_type_changes(doc, grouped_changes, catalog):
         _apply_parameter_change(catalog, element, parameter, change)
 
 
-def _apply_instance_changes(doc, grouped_changes, catalog):
+def _apply_instance_changes(doc, grouped_changes, catalog, checkpoint=None):
     deferred = []
     for (element_id, parameter_name), change in grouped_changes.items():
+        if checkpoint is not None:
+            checkpoint()
         element = doc.GetElement(make_element_id(element_id))
         if element is None:
             raise ValueError("Instance element {0} no longer exists.".format(element_id))
@@ -338,13 +348,17 @@ def _apply_instance_changes(doc, grouped_changes, catalog):
     # Constraints first: Top Offset only becomes writable once Top Constraint
     # is a level, and Unconnected Height once it is Unconnected.
     for element, change in deferred:
+        if checkpoint is not None:
+            checkpoint()
         parameter = _find_parameter(element, change)
         if parameter.IsReadOnly:
             _raise_conditional_read_only(element, parameter)
         _apply_parameter_change(catalog, element, parameter, change)
 
 
-def apply_changes(doc, changes):
+def apply_changes(doc, changes, checkpoint=None, before_commit=None):
+    if checkpoint is not None:
+        checkpoint()
     if not changes:
         return {"applied": 0, "typeChanges": 0, "instanceChanges": 0}
 
@@ -358,6 +372,8 @@ def apply_changes(doc, changes):
         validate_type_renames(collect_type_names(doc), renames)
     catalog = ReferenceCatalog(doc)
     catalog.moved_inserts = []
+    if checkpoint is not None:
+        checkpoint()
     transaction = Transaction(doc, "KW ExcelLink - Apply Changes")
     try:
         start_status = transaction.Start()
@@ -365,13 +381,19 @@ def apply_changes(doc, changes):
             raise RuntimeError("Revit could not start the ExcelLink transaction.")
         # Free old names first so valid swaps/chains do not depend on row order.
         for type_id in renames:
+            if checkpoint is not None:
+                checkpoint()
             element = doc.GetElement(make_element_id(type_id))
             if not element.CanBeRenamed:
                 raise ValueError("Type element {0} cannot be renamed.".format(type_id))
             element.Name = "__ExcelLink_{0}".format(uuid.uuid4().hex)
-        _apply_type_changes(doc, type_changes, catalog)
-        _apply_instance_changes(doc, instance_changes, catalog)
-        _check_moved_inserts(doc, catalog.moved_inserts)
+        _apply_type_changes(doc, type_changes, catalog, checkpoint)
+        _apply_instance_changes(doc, instance_changes, catalog, checkpoint)
+        _check_moved_inserts(doc, catalog.moved_inserts, checkpoint)
+        if checkpoint is not None:
+            checkpoint()
+        if before_commit is not None:
+            before_commit()
         commit_status = transaction.Commit()
         if commit_status != TransactionStatus.Committed:
             raise RuntimeError(
@@ -385,7 +407,13 @@ def apply_changes(doc, changes):
             # cutting anything") so only our message is shown.
             options = transaction.GetFailureHandlingOptions()
             transaction.SetFailureHandlingOptions(options.SetClearAfterRollback(True))
-            transaction.RollBack()
+            rollback_status = transaction.RollBack()
+            if rollback_status != TransactionStatus.RolledBack:
+                raise RuntimeError(
+                    "Revit did not roll back the ExcelLink transaction ({0}).".format(
+                        rollback_status
+                    )
+                )
         raise
     finally:
         transaction.Dispose()

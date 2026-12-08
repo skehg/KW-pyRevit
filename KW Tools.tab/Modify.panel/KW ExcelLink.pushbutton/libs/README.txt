@@ -25,3 +25,8 @@ full build with edit, sort, format and clipboard modules) and the Formula.js
 module, then writes `web/dist/app.bundle.js` and `web/dist/tabulator.css`.
 Include the generated `web/dist` files with the extension. They are required
 runtime assets; Revit does not run npm or build them when the button starts.
+
+Apply Changes opens a separate native progress dialog. Cancel, Escape, or the
+dialog's close button requests cancellation between edits and rolls back the
+entire batch; staged grid edits remain pending. Cancel is disabled once the
+transaction begins committing. Individual Revit API calls cannot be interrupted.

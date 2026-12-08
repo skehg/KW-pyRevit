@@ -91,6 +91,7 @@ class TypeNameTests(unittest.TestCase):
         self.transaction = Mock()
         self.transaction.Start.return_value = "started"
         self.transaction.Commit.return_value = "committed"
+        self.transaction.RollBack.return_value = "rolled-back"
         self.transaction.HasStarted.return_value = True
         self.transaction_factory = Mock(return_value=self.transaction)
         self.changes = {
@@ -104,7 +105,9 @@ class TypeNameTests(unittest.TestCase):
             "validate_type_renames": self.module.validate_type_renames,
             "ReferenceCatalog": lambda doc: types.SimpleNamespace(),
             "Transaction": self.transaction_factory,
-            "TransactionStatus": types.SimpleNamespace(Started="started", Committed="committed"),
+            "TransactionStatus": types.SimpleNamespace(
+                Started="started", Committed="committed", RolledBack="rolled-back"
+            ),
             "make_element_id": int, "uuid": uuid,
             "_apply_type_changes": final_writer, "_apply_instance_changes": Mock(),
             "_check_moved_inserts": Mock(),
@@ -119,7 +122,7 @@ class TypeNameTests(unittest.TestCase):
             2: types.SimpleNamespace(CanBeRenamed=True, Name="Large"),
         }
 
-        def write(doc, changes, catalog):
+        def write(doc, changes, catalog, checkpoint=None):
             self.assertTrue(all(e.Name.startswith("__ExcelLink_") for e in elements.values()))
             for (type_id, _), change in changes.items():
                 doc.GetElement(type_id).Name = change["value"]
@@ -147,6 +150,65 @@ class TypeNameTests(unittest.TestCase):
             apply(doc, ["rename"])
         self.transaction.RollBack.assert_called_once()
         self.transaction.Commit.assert_not_called()
+        self.transaction.Dispose.assert_called_once()
+
+    def test_cancel_before_writes_does_not_start_a_transaction(self):
+        apply = self.apply_function(Mock())
+        with self.assertRaisesRegex(RuntimeError, "Canceled"):
+            apply("doc", ["rename"], checkpoint=Mock(side_effect=RuntimeError("Canceled")))
+        self.transaction_factory.assert_not_called()
+
+    def test_cancel_between_type_writes_rolls_back_temporary_and_final_names(self):
+        with open(os.path.join(ROOT, "core", "apply_changes.py"), encoding="utf-8") as stream:
+            tree = ast.parse(stream.read())
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                        and node.name == "_apply_type_changes")
+        namespace = {"make_element_id": int, "type_name_value": self.module.type_name_value}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), "type_writer", "exec"), namespace)
+        apply = self.apply_function(namespace["_apply_type_changes"])
+        elements = {
+            1: types.SimpleNamespace(CanBeRenamed=True, Name="Small"),
+            2: types.SimpleNamespace(CanBeRenamed=True, Name="Large"),
+        }
+        original = {key: element.Name for key, element in elements.items()}
+        writes_seen = []
+
+        def checkpoint():
+            if elements[1].Name == "Large" and elements[2].Name.startswith("__ExcelLink_"):
+                writes_seen.append(elements[1].Name)
+                raise RuntimeError("Canceled")
+
+        def rollback():
+            for key, name in original.items():
+                elements[key].Name = name
+            return "rolled-back"
+
+        self.transaction.RollBack.side_effect = rollback
+        with self.assertRaisesRegex(RuntimeError, "Canceled"):
+            apply(types.SimpleNamespace(GetElement=elements.get), ["rename"], checkpoint=checkpoint)
+        self.assertEqual(writes_seen, ["Large"])
+        self.assertEqual({key: element.Name for key, element in elements.items()}, original)
+        self.transaction.Commit.assert_not_called()
+        self.transaction.Dispose.assert_called_once()
+
+    def test_cancel_at_commit_boundary_rolls_back_and_does_not_commit(self):
+        apply = self.apply_function(Mock())
+        doc = types.SimpleNamespace(
+            GetElement=lambda type_id: types.SimpleNamespace(CanBeRenamed=True, Name="old")
+        )
+        with self.assertRaisesRegex(RuntimeError, "Canceled"):
+            apply(doc, ["rename"], before_commit=Mock(side_effect=RuntimeError("Canceled")))
+        self.transaction.RollBack.assert_called_once()
+        self.transaction.Commit.assert_not_called()
+
+    def test_failed_rollback_is_reported_instead_of_claiming_cancellation(self):
+        apply = self.apply_function(Mock(side_effect=RuntimeError("Canceled")))
+        self.transaction.RollBack.return_value = "pending"
+        doc = types.SimpleNamespace(
+            GetElement=lambda type_id: types.SimpleNamespace(CanBeRenamed=True, Name="old")
+        )
+        with self.assertRaisesRegex(RuntimeError, "did not roll back.*pending"):
+            apply(doc, ["rename"])
         self.transaction.Dispose.assert_called_once()
 
 
