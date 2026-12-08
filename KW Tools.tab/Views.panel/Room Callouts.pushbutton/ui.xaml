@@ -1,9 +1,19 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Room Callouts" SizeToContent="WidthAndHeight"
-        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Title="Room Callouts" Width="720" Height="650" MinWidth="580" MinHeight="480"
+        ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
-  <StackPanel Margin="20" MinWidth="340">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="..\..\Modify.panel\col2.stack\KW ReValue.pushbutton\ButtonStyles.xaml"/>
+        <ResourceDictionary Source="..\..\Modify.panel\col2.stack\KW ReValue.pushbutton\TokenStyles.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <Style TargetType="Button" BasedOn="{StaticResource RaisedButtonStyle}"/>
+    </ResourceDictionary>
+  </Window.Resources>
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <StackPanel Margin="20">
     <TextBlock Text="Callout boundary" FontWeight="SemiBold" Margin="0,0,0,8"/>
     <RadioButton x:Name="rectangle" GroupName="boundary" IsChecked="True"
                  Content="Rectangle around room" Margin="0,0,0,6"/>
@@ -14,6 +24,36 @@
     <TextBlock Text="View template" Margin="0,12,0,4"/>
     <ComboBox x:Name="viewTemplate" MinWidth="180" HorizontalAlignment="Stretch"/>
     <TextBlock x:Name="templateMessage" TextWrapping="Wrap" Foreground="DimGray"/>
+    <TextBlock Text="Callout view name" FontWeight="SemiBold" Margin="0,14,0,6"/>
+    <StackPanel x:Name="token_editor_panel" Margin="0,8,0,0">
+      <TextBlock x:Name="token_sample" Visibility="Collapsed"/>
+      <ScrollViewer MaxHeight="68" VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+        <WrapPanel x:Name="token_palette"/>
+      </ScrollViewer>
+      <DockPanel Margin="0,3">
+        <StackPanel DockPanel.Dock="Right" Orientation="Vertical" Margin="3,0">
+          <Button x:Name="btn_add_token" Content="+ Add" Margin="0,0,0,3" Padding="6,4"/>
+          <Button x:Name="btn_clear_tokens" Content="Clear" Padding="6,4"/>
+        </StackPanel>
+        <Border BorderBrush="LightSlateGray" BorderThickness="1" CornerRadius="3">
+          <ScrollViewer x:Name="token_bar_scroll" MinHeight="38" MaxHeight="100"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid>
+              <WrapPanel x:Name="token_bar" MinHeight="36" Background="Transparent"/>
+              <Canvas IsHitTestVisible="False" ClipToBounds="True">
+                <Path x:Name="token_insertion_caret" Visibility="Collapsed"
+                      Stroke="#082F49" StrokeThickness="1.5"
+                      Data="M0,0 L4,0 M2,0 L2,22 M0,22 L4,22"/>
+              </Canvas>
+            </Grid>
+          </ScrollViewer>
+        </Border>
+      </DockPanel>
+    </StackPanel>
+    <TextBlock x:Name="token_status" TextWrapping="Wrap" Foreground="DimGray" FontSize="11"/>
+    <TextBlock Text="Name preview (first selected room)" FontWeight="SemiBold" Margin="0,8,0,3"/>
+    <TextBlock x:Name="namePreview" TextWrapping="Wrap"/>
     <TextBlock Text="Curved boundaries are approximated with straight segments."
                Margin="0,10,0,0" TextWrapping="Wrap" Foreground="DimGray"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
@@ -21,4 +61,5 @@
       <Button Content="Cancel" IsCancel="True" MinWidth="80"/>
     </StackPanel>
   </StackPanel>
+  </ScrollViewer>
 </Window>

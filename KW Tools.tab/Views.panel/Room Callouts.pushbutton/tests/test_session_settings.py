@@ -76,8 +76,13 @@ class Document:
 namespace.update({
     "Environment": Environment,
     "EnvironmentVariableTarget": types.SimpleNamespace(Process="process"),
-    "File": types.SimpleNamespace(ReadAllText=lambda path: ""),
     "WindowInteropHelper": lambda window: types.SimpleNamespace(Owner=None),
+    "NameComposer": lambda window, doc, rooms, saved: types.SimpleNamespace(
+        settings=lambda: {
+            "names": ["101 - Office"],
+            "name_composition": {"version": 1, "operations": []},
+        }
+    ),
     "DB": types.SimpleNamespace(
         UnitFormatUtils=types.SimpleNamespace(
             TryParse=lambda units, spec, text, value: (True, float(text))
@@ -100,8 +105,8 @@ class SessionSettingsTests(unittest.TestCase):
 
     def show(self, doc, action):
         window = Window(action)
-        namespace["XamlReader"] = types.SimpleNamespace(Parse=lambda text: window)
-        result = namespace["options_dialog"](doc, self.uiapp, None)
+        namespace["load_window"] = lambda path: window
+        result = namespace["options_dialog"](doc, self.uiapp, None, [object()])
         return window, result
 
     def test_settings_restore_per_document_and_cancel_does_not_save(self):
@@ -115,6 +120,11 @@ class SessionSettingsTests(unittest.TestCase):
 
         _, selected = self.show(first, accept)
         self.assertEqual(selected["template_id"], 2)
+        self.assertEqual(selected["names"], ["101 - Office"])
+        stored = namespace["load_session_settings"]()["1"]
+        self.assertIn("name_composition", stored)
+        self.assertNotIn("name_source", stored)
+        self.assertNotIn("name_delimiters", stored)
 
         def cancel(window):
             self.assertEqual(window.FindName("offset").Text, "250")

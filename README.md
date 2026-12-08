@@ -8,13 +8,22 @@ Revit 2023 or newer. Select rooms in a floor, engineering/structural, or
 ceiling plan, or pick them after launching the tool. Choose a view-aligned
 rectangle or the outer room footprint and a non-negative offset in project
 length units. Curves are approximated by straight segments; disconnected or
-invalid boundaries are reported. Callouts are named `number - name`, with
-suffixes for duplicates. All selected rooms are created as one transaction.
+invalid boundaries are reported. Build view names with the ReValue chip editor:
+choose Parameter and Text chips, with case conversions and token selections
+configured on each Parameter chip.
+The first-use default is `number - name`; duplicates receive suffixes. All
+selected rooms are created as one transaction.
 Optionally choose a compatible view template: floor and structural plans show
 floor, structural, and area plan templates; ceiling plans show ceiling plan
 templates. The default leaves Revit's template assignment unchanged.
-The last accepted boundary, offset, and template are remembered per document
-until Revit closes; cancelling the dialog does not change them.
+The last accepted boundary, offset, template, and naming composition are
+remembered per document until Revit closes; cancelling the dialog does not
+change them. Names are previewed using the first selected room. Missing or
+ambiguous room parameters and invalid names stop creation before the transaction.
+Preselected rooms are processed by room number (then element ID); rooms picked
+after launching are processed in pick order. Parameter sequences follow this
+order. Previously saved source chips are converted to Parameter chips; remove
+any saved Counter chips before creating callouts.
 
 Revit's API does not support creating callouts in area plans. Compatibility
 with future Revit releases is a target, not a guarantee; validate each release

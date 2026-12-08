@@ -3,6 +3,7 @@
 
 import json
 import os
+import sys
 import traceback
 import uuid
 
@@ -13,14 +14,21 @@ clr.AddReference("WindowsBase")
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from Autodesk.Revit.UI.Selection import ISelectionFilter, ObjectType
 from System import Environment, EnvironmentVariableTarget
-from System.IO import File
 from System.Windows import MessageBox, MessageBoxButton, MessageBoxImage
 from System.Windows.Interop import WindowInteropHelper
-from System.Windows.Markup import XamlReader
 from pyrevit import DB, revit
 from pyrevit.revit.db import query
 
 import geometry
+
+REVALUE_DIR = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "..", "Modify.panel", "col2.stack",
+    "KW ReValue.pushbutton"
+))
+if REVALUE_DIR not in sys.path:
+    sys.path.insert(0, REVALUE_DIR)
+from ui_styles import load_window
+from name_composer import NameComposer
 
 SESSION_SETTINGS_KEY = "KW_ROOM_CALLOUTS_SESSION_SETTINGS_V1"
 
@@ -47,7 +55,7 @@ def selected_rooms(uidoc, doc):
     ]
     rooms = [room for room in rooms if isinstance(room, DB.Architecture.Room)]
     if rooms:
-        return rooms
+        return sorted(rooms, key=lambda room: ((room.Number or "").casefold(), str(room.Id)))
     references = uidoc.Selection.PickObjects(
         ObjectType.Element, RoomSelectionFilter(),
         "Select rooms, then click Finish (Esc cancels)."
@@ -91,12 +99,13 @@ def save_session_settings(doc, options):
     )
 
 
-def options_dialog(doc, uiapp, view):
+def options_dialog(doc, uiapp, view, rooms):
     path = os.path.join(os.path.dirname(__file__), "ui.xaml")
-    window = XamlReader.Parse(File.ReadAllText(path))
+    window = load_window(path)
     WindowInteropHelper(window).Owner = uiapp.MainWindowHandle
     templates = compatible_templates(doc, view)
     saved = load_session_settings().get(str(doc.GetHashCode()), {})
+    composer = NameComposer(window, doc, rooms, saved)
     window.FindName("offset").Text = saved.get("offset_text", "0")
     window.FindName("footprint").IsChecked = saved.get("footprint", False)
     template_control = window.FindName("viewTemplate")
@@ -124,17 +133,25 @@ def options_dialog(doc, uiapp, view):
         if not parsed or value < 0:
             alert("Enter a valid non-negative offset in project length units.", True)
             return
+        try:
+            name_settings = composer.settings()
+        except ValueError as error:
+            alert("Cannot build callout names:\n{}".format(error), True)
+            return
         result["offset"] = value
         result["footprint"] = bool(window.FindName("footprint").IsChecked)
         index = template_control.SelectedIndex
         template = templates[index - 1] if index > 0 else None
         result["template_id"] = template.Id if template else None
+        result["names"] = name_settings.pop("names")
         try:
-            save_session_settings(doc, {
+            settings = {
                 "offset_text": text,
                 "footprint": result["footprint"],
                 "template_uid": str(template.UniqueId) if template else None,
-            })
+            }
+            settings.update(name_settings)
+            save_session_settings(doc, settings)
         except Exception as error:
             alert("Could not save room callout session settings:\n{}".format(error), True)
             return
@@ -163,16 +180,14 @@ def prepare_rooms(doc, view, rooms, options):
         if v.Name
     }
     prepared = []
-    for room in rooms:
+    if len(options["names"]) != len(rooms):
+        raise ValueError("The number of generated names does not match the selected rooms.")
+    for room, base_name in zip(rooms, options["names"]):
         try:
             points, curved = geometry.room_outline(
                 room, doc.Application.ShortCurveTolerance
             )
-            name_param = room.get_Parameter(DB.BuiltInParameter.ROOM_NAME)
-            name = name_param.AsString() if name_param else None
-            if not name or not room.Number:
-                raise ValueError("The room needs both a name and a number.")
-            name = unique_name("{} - {}".format(room.Number, name), names)
+            name = unique_name(base_name, names)
             loop = None
             if options["footprint"]:
                 loop = geometry.footprint_loop(points, options["offset"])
@@ -236,7 +251,7 @@ def main():
     rooms = selected_rooms(uidoc, doc)
     if not rooms:
         return
-    options = options_dialog(doc, __revit__, view)
+    options = options_dialog(doc, __revit__, view, rooms)
     if options is None:
         return
     prepared = prepare_rooms(doc, view, rooms, options)

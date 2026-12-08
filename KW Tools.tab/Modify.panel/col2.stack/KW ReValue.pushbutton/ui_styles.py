@@ -7,7 +7,8 @@ clr.AddReference('PresentationFramework')
 from System.Windows.Markup import ParserContext, XamlReader
 
 # Uri moves from System.dll to System.Private.Uri.dll in Revit 2025's .NET runtime.
-clr.AddReference(clr.GetClrType(ParserContext).GetProperty('BaseUri').PropertyType.Assembly)
+clr.AddReference(clr.GetClrType(ParserContext).GetProperty(
+    'BaseUri').PropertyType.Assembly.GetName().Name)
 from System import Uri
 
 

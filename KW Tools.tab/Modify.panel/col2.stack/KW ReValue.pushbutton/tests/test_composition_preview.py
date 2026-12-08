@@ -1,6 +1,6 @@
 import ast
-import io
 import os
+import re
 import sys
 import unittest
 
@@ -8,52 +8,15 @@ import unittest
 COMMAND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, COMMAND_DIR)
 
+import composition_engine as engine
 from rule_model import operation, selection, validate_composition
-
-with io.open(os.path.join(COMMAND_DIR, 'script.py'), encoding='utf-8') as source:
-    SCRIPT_TREE = ast.parse(source.read())
-
-
-def load_evaluator():
-    names = {
-        'build_tokenizer', 'evaluate_composition', '_resolve_source_window',
-        '_resolve_source_selection',
-        '_resolve_selected_tokens', '_resolve_tokenized_parameter',
-        '_operation_progression_ref',
-        '_resolve_progression_source', '_increment_value',
-        '_alpha_to_int', '_int_to_alpha', 'apply_case_conversion',
-        '_composition_uses_counter', '_sequence_source_refs',
-        'build_counter_generator',
-    }
-    module = ast.Module(body=[
-        node for node in SCRIPT_TREE.body
-        if isinstance(node, ast.FunctionDef) and node.name in names
-    ], type_ignores=[])
-    ast.fix_missing_locations(module)
-    namespace = {
-        're': __import__('re'),
-        'basestring': str,
-        'validate_composition': validate_composition,
-        'NUMERIC_REGEX': __import__('re').compile(r'^\d+$'),
-        'ALPHA_REGEX': __import__('re').compile(r'^[A-Za-z]+$'),
-        'MIXED_SUFFIX_NUM_REGEX': __import__('re').compile(r'^(.*?)(\d+)$'),
-        'SIGNED_NUMERIC_REGEX': __import__('re').compile(r'^-?\d+$'),
-        'SIGNED_SUFFIX_NUM_REGEX': __import__('re').compile(r'^(.*?)(-?\d+)$'),
-        'DEFAULT_DELIMITERS': r'-_/,\|',
-        'CANONICAL_DELIM': '|',
-    }
-    exec(compile(module, '<composition evaluator>', 'exec'), namespace)
-    return namespace
 
 
 class CompositionPreviewTests(unittest.TestCase):
-    def setUp(self):
-        self.engine = load_evaluator()
-
     def evaluate(self, operations, source='a-b-c', params=None, seeds=None, row=0):
         composition = {'version': 1, 'operations': operations}
         warnings = []
-        result = self.engine['evaluate_composition'](
+        result = engine.evaluate_composition(
             source, composition, params or {}, lambda value: value.split('-'),
             seeds or {}, row, warnings)
         return result, warnings
@@ -222,7 +185,7 @@ class CompositionPreviewTests(unittest.TestCase):
             operations, params={'Mark': 'Area-RM09'}))
 
         operations[0]['progression'] = {'kind': 'seq', 'step': 3}
-        refs = self.engine['_sequence_source_refs']({
+        refs = engine._sequence_source_refs({
             'version': 1, 'operations': operations})
         self.assertEqual(['ptoken0'], refs)
         self.assertEqual(('RM15', []), self.evaluate(
@@ -230,8 +193,97 @@ class CompositionPreviewTests(unittest.TestCase):
             seeds={'ptoken0': 'RM09'}, row=2))
 
     def test_empty_composition_is_not_using_counter(self):
-        self.assertFalse(self.engine['_composition_uses_counter'](
+        self.assertFalse(engine._composition_uses_counter(
             {'version': 1, 'operations': []}))
+
+    def test_default_and_custom_tokenizers(self):
+        self.assertEqual(['a', 'b', 'c'], engine.tokenize(' a-b_c '))
+        self.assertEqual([], engine.tokenize(None))
+        self.assertEqual(['a', 'b', 'c'],
+                         engine.build_tokenizer('.+')(' a.+b..c '))
+
+    def test_counter_generator_formats_and_invalid_input(self):
+        for start, step, expected in (
+                ('009', '2', '013'), ('z', '1', 'ab'),
+                ('RM09', '2', 'RM13'), ('A', '0', 'A')):
+            generator, error = engine.build_counter_generator(start, step)
+            self.assertIsNone(error)
+            self.assertEqual(expected, generator(2))
+        for start, step in (('', '1'), ('A', '-1'), ('A', 'x'), ('??', '1')):
+            generator, error = engine.build_counter_generator(start, step)
+            self.assertIsNone(generator)
+            self.assertTrue(error)
+
+    def test_default_evaluation_and_unicode_case(self):
+        composition = {'version': 1, 'operations': [
+            operation('source', selections=[
+                selection('single', position={'direction': 'start', 'index': 2})],
+                case='upper'),
+        ]}
+        self.assertEqual('CAFÉ', engine.evaluate_composition(
+            'a-café', composition, {}))
+        self.assertEqual('', engine.apply_case_conversion(None, 'upper'))
+        self.assertEqual('42', engine.apply_case_conversion(42, None))
+
+    def test_script_reexports_original_evaluator_names(self):
+        path = os.path.join(COMMAND_DIR, 'script.py')
+        with open(path, encoding='utf-8') as source:
+            tree = ast.parse(source.read())
+        imports = [node for node in tree.body
+                   if isinstance(node, ast.ImportFrom)
+                   and node.module == 'composition_engine']
+        self.assertEqual(1, len(imports))
+        namespace = {}
+        module = ast.Module(body=imports, type_ignores=[])
+        exec(compile(module, path, 'exec'), namespace)
+        expected = (
+            'DEFAULT_DELIMITERS', 'CANONICAL_DELIM', 'NAMED_DELIMS',
+            'NUMERIC_REGEX', 'ALPHA_REGEX', 'MIXED_SUFFIX_NUM_REGEX',
+            'SIGNED_NUMERIC_REGEX', 'SIGNED_SUFFIX_NUM_REGEX',
+            'PROGRESSION_SOURCE_REGEX', 'build_tokenizer', 'tokenize',
+            '_alpha_to_int', '_int_to_alpha', '_increment_value',
+            'apply_case_conversion', '_resolve_progression_source',
+            '_operation_progression_ref', '_sequence_source_refs',
+            '_composition_uses_counter', 'build_counter_generator',
+            '_resolve_source_window', '_resolve_source_selection',
+            '_resolve_selected_tokens', '_resolve_tokenized_parameter',
+            'evaluate_composition',
+        )
+        for name in expected:
+            with self.subTest(name=name):
+                self.assertIs(getattr(engine, name), namespace[name])
+
+    def test_preview_item_uses_imported_engine_and_preserves_warnings(self):
+        path = os.path.join(COMMAND_DIR, 'script.py')
+        with open(path, encoding='utf-8') as source:
+            tree = ast.parse(source.read())
+        nodes = [node for node in tree.body
+                 if (isinstance(node, ast.ImportFrom)
+                     and node.module == 'composition_engine')
+                 or (isinstance(node, ast.FunctionDef)
+                     and node.name == 'replace_final_value')
+                 or (isinstance(node, ast.ClassDef)
+                     and node.name == 'PreviewItem')]
+        namespace = {'validate_composition': validate_composition, 're': re}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), path, 'exec'),
+             namespace)
+        item = namespace['PreviewItem'](None, 'rm09-door')
+        composition = {'version': 1, 'operations': [
+            operation('source', selections=[
+                selection('single', position={'direction': 'start', 'index': 1})],
+                progression={'kind': 'seq', 'step': 1}),
+        ]}
+        item.format_value(composition, {}, engine.tokenize,
+                          sequence_seeds={'val1': 'rm09'}, row_index=2,
+                          find_text='rm', replace_text='room', final_case='upper')
+        self.assertEqual('ROOM11', item.NewName)
+        self.assertEqual('OK', item.tooltip)
+        item.format_value(composition, {}, engine.tokenize, sequence_seeds={})
+        self.assertEqual('rm09', item.NewName)
+        self.assertEqual('Warning: val1: sequence seed is blank', item.tooltip)
+        item.format_value(None, {}, engine.tokenize)
+        self.assertEqual('', item.NewName)
+        self.assertEqual('Composition Required', item.tooltip)
 
 
 if __name__ == '__main__':

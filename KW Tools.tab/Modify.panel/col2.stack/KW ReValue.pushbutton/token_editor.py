@@ -794,7 +794,7 @@ class TokenEditor(object):
         if 'operation' in values:
             operation_name = values['operation']
             item['progression'] = (
-                {'kind': operation_name, 'step': item.get('progression', {}).get('step', 1)}
+                {'kind': operation_name, 'step': (item.get('progression') or {}).get('step', 1)}
                 if operation_name else None)
         else:
             item.update(values)
