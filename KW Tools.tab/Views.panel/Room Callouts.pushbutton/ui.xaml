@@ -1,0 +1,24 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Room Callouts" SizeToContent="WidthAndHeight"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+  <StackPanel Margin="20" MinWidth="340">
+    <TextBlock Text="Callout boundary" FontWeight="SemiBold" Margin="0,0,0,8"/>
+    <RadioButton x:Name="rectangle" GroupName="boundary" IsChecked="True"
+                 Content="Rectangle around room" Margin="0,0,0,6"/>
+    <RadioButton x:Name="footprint" GroupName="boundary"
+                 Content="Room footprint" Margin="0,0,0,12"/>
+    <TextBlock Text="Offset from room boundary (project length units)" Margin="0,0,0,4"/>
+    <TextBox x:Name="offset" Text="0" MinWidth="180" HorizontalAlignment="Stretch"/>
+    <TextBlock Text="View template" Margin="0,12,0,4"/>
+    <ComboBox x:Name="viewTemplate" MinWidth="180" HorizontalAlignment="Stretch"/>
+    <TextBlock x:Name="templateMessage" TextWrapping="Wrap" Foreground="DimGray"/>
+    <TextBlock Text="Curved boundaries are approximated with straight segments."
+               Margin="0,10,0,0" TextWrapping="Wrap" Foreground="DimGray"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+      <Button x:Name="create" Content="Create" IsDefault="True" MinWidth="80" Margin="0,0,8,0"/>
+      <Button Content="Cancel" IsCancel="True" MinWidth="80"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

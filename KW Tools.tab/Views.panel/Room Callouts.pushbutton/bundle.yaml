@@ -1,0 +1,11 @@
+title: Room Callouts
+tooltip: |
+  Create room callout views in the active floor, structural, or ceiling plan.
+  Choose a rectangular or room-footprint crop and a project-unit offset.
+  Optionally assign a view template to the new callouts.
+  Area plans are not supported by the Revit callout API.
+author: Kent + Copilot
+context: doc-project
+min_revit_version: 2023
+engine:
+  clean: true
