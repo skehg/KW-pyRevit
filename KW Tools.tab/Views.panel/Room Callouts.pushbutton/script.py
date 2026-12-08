@@ -106,7 +106,8 @@ def options_dialog(doc, uiapp, view, rooms):
     templates = compatible_templates(doc, view)
     saved = load_session_settings().get(str(doc.GetHashCode()), {})
     composer = NameComposer(window, doc, rooms, saved)
-    window.FindName("offset").Text = saved.get("offset_text", "0")
+    if "offset_text" in saved:
+        window.FindName("offset").Text = saved["offset_text"]
     window.FindName("footprint").IsChecked = saved.get("footprint", False)
     template_control = window.FindName("viewTemplate")
     template_control.Items.Add("<Revit default>")

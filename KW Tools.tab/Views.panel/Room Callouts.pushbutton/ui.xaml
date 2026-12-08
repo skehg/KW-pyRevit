@@ -20,7 +20,7 @@
     <RadioButton x:Name="footprint" GroupName="boundary"
                  Content="Room footprint" Margin="0,0,0,12"/>
     <TextBlock Text="Offset from room boundary (project length units)" Margin="0,0,0,4"/>
-    <TextBox x:Name="offset" Text="0" MinWidth="180" HorizontalAlignment="Stretch"/>
+    <TextBox x:Name="offset" Text="100 mm" MinWidth="180" HorizontalAlignment="Stretch"/>
     <TextBlock Text="View template" Margin="0,12,0,4"/>
     <ComboBox x:Name="viewTemplate" MinWidth="180" HorizontalAlignment="Stretch"/>
     <TextBlock x:Name="templateMessage" TextWrapping="Wrap" Foreground="DimGray"/>

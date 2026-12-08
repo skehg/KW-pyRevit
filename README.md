@@ -6,8 +6,9 @@ KW Tools for pyRevit
 The Views panel's Room Callouts tool targets pyRevit 7 with CPython 3.12 and
 Revit 2023 or newer. Select rooms in a floor, engineering/structural, or
 ceiling plan, or pick them after launching the tool. Choose a view-aligned
-rectangle or the outer room footprint and a non-negative offset in project
-length units. Curves are approximated by straight segments; disconnected or
+rectangle or the outer room footprint and a non-negative offset (100 mm by
+default; unitless values use project length units). Curves are approximated by
+straight segments; disconnected or
 invalid boundaries are reported. Build view names with the ReValue chip editor:
 choose Parameter and Text chips, with case conversions and token selections
 configured on each Parameter chip.
