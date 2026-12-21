@@ -76,6 +76,19 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 1
 #status.success { color: #237447; }
 .clipboard-hint { color: #566273; font-size: 12px; padding: 0 4px 6px; }
 #grid { flex: 1; min-height: 0; background: #fff; border: 1px solid #d8dee8; }
+.drag-fill-handle, .drag-fill-preview { position: absolute; z-index: 12; box-sizing: border-box; }
+.drag-fill-handle {
+  width: 10px;
+  height: 10px;
+  transform: translate(-100%, -100%);
+  background: #c45100;
+  border: 1px solid #fff;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+.drag-fill-handle.dragging { opacity: 0; }
+.drag-fill-preview { border: 2px dashed #c45100; background: #c4510018; pointer-events: none; }
 .type-column { background: #e8f1fb !important; color: #153f69; }
 .disabled-cell { background: #f0f1f3 !important; color: #9298a1; }
 .type-row { color: #4b5563; }

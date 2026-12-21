@@ -33,7 +33,8 @@ function setup(confirm = () => assert.fail("Paste and fill down must not open a 
     cellEditable: () => true,
     rowChangeKey: row => row.TypeElementId + "|mark",
     isSharedByType: () => true,
-    captureEditState: () => structuredClone(rows),
+    activeSheetIndex: 0,
+    captureEditState: () => ({rows: structuredClone(rows), cells: new Map(), refs: new Map()}),
     originalValues: new Map(),
     pendingChanges: new Map(),
     formulaTexts: new Map([["one|mark", "=1"], ["hidden|mark", "=1"]]),
@@ -42,6 +43,7 @@ function setup(confirm = () => assert.fail("Paste and fill down must not open a 
     table: {
       getData: () => rows,
       getRows: () => [{getData: () => rows[0]}],
+      refreshFilter() {},
       updateData(changes) {
         updates.push(...changes);
         changes.forEach(change => Object.assign(rows.find(row => row.UniqueId === change.UniqueId), change));
@@ -72,7 +74,7 @@ for (const label of ["Paste", "Fill down"]) {
     assert.equal(harness.context.originalValues.get("10|mark"), "old");
     assert.equal(harness.history.length, 1);
     assert.equal(harness.history[0].label, label);
-    assert.equal(harness.history[0].before[0].mark, "old");
+    assert.equal(harness.history[0].before.rows[0].mark, "old");
     assert.equal(harness.context.formulaTexts.size, 0);
     assert.equal(harness.context.clipboardBusy, false);
   });
@@ -85,4 +87,41 @@ test("other shared-type staging operations retain their confirmation", async () 
   assert.equal(confirmations, 1);
   assert.equal(harness.updates.length, 0);
   assert.equal(harness.context.pendingChanges.size, 0);
+});
+
+test("drag fill confirms shared-type writes and stages the value without replacing other formulas", async () => {
+  let accept = false;
+  const harness = setup(message => {
+    assert.match(message, /outside the selected range or hidden by filters/);
+    return accept;
+  });
+  harness.context.formulaTexts.set("hidden|mark", '="new"');
+  harness.plan.formulas = new Map([
+    ["one|mark", {expression: '=CONCAT("n","ew")', value: "new"}],
+    ["hidden|mark", {expression: '="new"', value: "new"}]
+  ]);
+  harness.plan.filled = 1;
+  await harness.context.stagePlannedChanges(harness.plan, "Drag fill down");
+  assert.equal(harness.context.pendingChanges.size, 0);
+  assert.equal(harness.context.formulaTexts.get("one|mark"), "=1");
+
+  accept = true;
+  await harness.context.stagePlannedChanges(harness.plan, "Drag fill down");
+  assert.equal(harness.context.pendingChanges.size, 1);
+  assert.equal(harness.rows[1].mark, "new");
+  assert.equal(harness.context.formulaTexts.get("one|mark"), '=CONCAT("n","ew")');
+  assert.equal(harness.context.formulaTexts.get("hidden|mark"), '="new"');
+  assert.equal(harness.history.length, 1);
+});
+
+test("a formula-only fill is undoable without staging a Revit value change", async () => {
+  const harness = setup();
+  await harness.context.stagePlannedChanges({
+    changes: [], formulas: new Map([["other|mark", {expression: '="unchanged"', value: "unchanged"}]]),
+    types: 0, skipped: 0, filled: 1
+  }, "Drag fill up");
+  assert.equal(harness.context.formulaTexts.get("other|mark"), '="unchanged"');
+  assert.equal(harness.updates.length, 0);
+  assert.equal(harness.context.pendingChanges.size, 0);
+  assert.equal(harness.history.length, 1);
 });

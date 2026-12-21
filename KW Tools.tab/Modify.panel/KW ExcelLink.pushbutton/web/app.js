@@ -8,6 +8,8 @@ import * as TT from "./text_tools.js";
 import * as SS from "./spreadsheet.js";
 import * as TN from "./type_names.js";
 import {cellColumn, typeLabel} from "./cell_metadata.js";
+import {planDragFill, resolveDragFill} from "./drag_fill.js";
+import {attachFillHandle} from "./fill_handle.js";
 
 (function () {
   "use strict";
@@ -462,19 +464,17 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
     return result;
   }
 
-  function cellValue(address, rangeEnd) {
+  function cellValue(address, rangeEnd, readReference) {
     address = address.replace(/\$/g, "");
     if (rangeEnd) { rangeEnd = rangeEnd.replace(/\$/g, ""); }
     var match = /^([A-Z]+)([1-9][0-9]*)$/i.exec(address);
     if (!match) { throw new Error("Invalid cell reference: " + address); }
     var columnIndex = letterToIndex(match[1].toUpperCase());
     var rowIndex = parseInt(match[2], 10) - 1;
-    var rows = table.getData();
-    var columns = currentSheet().columns.filter(function (column) {
-      return column.visible !== false;
-    });
-
     if (!rangeEnd) {
+      if (readReference) { return readReference(rowIndex + 1, columnIndex); }
+      var rows = table.getData();
+      var columns = visibleColumns(currentSheet());
       var column = columns[columnIndex];
       // Formula rows follow the frozen "#" column, whatever the current sort or filter.
       var row = rows[rowIndex];
@@ -489,11 +489,7 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
         }
         formulaEvaluationStack.add(key);
         try {
-          var formulaResult = evaluateFormula(
-            formulaTexts.get(key),
-            rowIndex,
-            column.field
-          );
+          var formulaResult = evaluateFormula(formulaTexts.get(key));
           formulaValues.set(key, formulaResult);
           return formulaResult;
         } finally {
@@ -512,7 +508,7 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
     var values = [];
     for (var r = Math.min(rowIndex, endRow); r <= Math.max(rowIndex, endRow); r += 1) {
       for (var c = Math.min(columnIndex, endColumn); c <= Math.max(columnIndex, endColumn); c += 1) {
-        values.push(cellValue(indexToLetters(c) + (r + 1), null));
+        values.push(cellValue(indexToLetters(c) + (r + 1), null, readReference));
       }
     }
     return values;
@@ -532,7 +528,7 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
     return tokens;
   }
 
-  function evaluateFormula(source, rowIndex, field) {
+  function evaluateFormula(source, readReference) {
     var tokens = tokenize(source.replace(/^=/, ""));
     var cursor = 0;
     var depth = 0;
@@ -618,7 +614,7 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
       if (/^\$?[A-Za-z]+\$?[1-9][0-9]*$/.test(token)) {
         var end = null;
         if (peek() === ":") { take(); end = take(); }
-        return cellValue(token, end);
+        return cellValue(token, end, readReference);
       }
       if (/^[A-Za-z_]/.test(token) && peek() === "(") {
         take();
@@ -685,7 +681,7 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
       if (rowIndex < 0) { return; }
       try {
         var column = findColumn(field);
-        var value = CF.validateResult(evaluateFormula(expression, rowIndex, field), column.storageType, column.target);
+        var value = CF.validateResult(evaluateFormula(expression), column.storageType, column.target);
         formulaValues.set(key, value);
         var gridRow = rows.find(function (item) {
           return item.getData().UniqueId === uniqueId;
@@ -707,62 +703,63 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
   }
 
   function onCellEdited(cell) {
-    var row = cell.getRow().getData();
-    var column = findColumn(cell.getField());
+    var gridRow = cell.getRow(), row = gridRow.getData(), field = cell.getField();
+    var column = findColumn(field);
     if (!column || column.disabled || !column.editable ||
-        row[cell.getField() + "__disabled"]) { return; }
+        row[field + "__disabled"]) { return; }
 
     var historyBefore = captureEditState();
-    var editedCellKey = row.UniqueId + "|" + cell.getField();
-    historyBefore.cells.set(editedCellKey, cell.getOldValue());
-    historyBefore.refs.set(editedCellKey, {
+    var formulaKey = row.UniqueId + "|" + field;
+    var oldValue = cell.getOldValue();
+    historyBefore.cells.set(formulaKey, oldValue);
+    historyBefore.refs.set(formulaKey, {
       sheetIndex: activeSheetIndex,
       uniqueId: row.UniqueId,
-      field: cell.getField(),
+      field: field,
       baselineKey: rowChangeKey(row, column)
     });
     var raw = cell.getValue();
     var value = raw;
-    var rowIndex = cell.getRow().getPosition(true) - 1;
-    var formulaKey = row.UniqueId + "|" + cell.getField();
     if (typeof raw === "string" && raw.trim().charAt(0) === "=") {
       if (!column.formulaAllowed || column.storageType === "ElementId") {
         showStatus("Formulas are disabled for this column.", true);
         cell.restoreOldValue();
         return;
       }
+      var previousFormula = formulaTexts.get(formulaKey);
       try {
         formulaTexts.set(formulaKey, raw.trim());
-        value = CF.validateResult(evaluateFormula(raw.trim(), rowIndex, cell.getField()), column.storageType, column.target);
+        value = CF.validateResult(evaluateFormula(raw.trim()), column.storageType, column.target);
         formulaValues.set(formulaKey, value);
-        cell.setValue(value, true);
       } catch (error) {
-        formulaTexts.delete(formulaKey);
-        formulaValues.delete(formulaKey);
+        if (previousFormula) { formulaTexts.set(formulaKey, previousFormula); }
+        else { formulaTexts.delete(formulaKey); }
         showStatus(error.message, true);
         cell.restoreOldValue();
         return;
       }
+      // Updating the cell through setValue would fire cellEdited again and clear its formula.
+      gridRow.update({[field]: value}).catch(reportGridError);
     } else {
       formulaTexts.delete(formulaKey);
       formulaValues.delete(formulaKey);
     }
 
     if (column.target === "type" || column.target === "typeName") {
-      table.getRows().forEach(function (gridRow) {
-        var data = gridRow.getData();
+      table.getRows().forEach(function (matchingRow) {
+        var data = matchingRow.getData();
         if (String(data.TypeElementId) === String(row.TypeElementId)) {
-          data[column.field] = value;
-          gridRow.update(data);
+          data[field] = value;
+          matchingRow.update(data);
         }
       });
     }
     var key = rowChangeKey(row, column);
-    if (!originalValues.has(key)) { originalValues.set(key, cell.getOldValue()); }
+    if (!originalValues.has(key)) { originalValues.set(key, oldValue); }
     pendingChanges.set(key, buildChange(row, column, value));
     recalculateFormulas();
     reportChangeCount();
-    cell.getRow().reformat();
+    gridRow.reformat();
     recordHistory(historyBefore, "cell edit");
     showStatus("");
   }
@@ -845,7 +842,8 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
 
   function stagePlannedChanges(plan, label, confirmSharedTypes) {
     if (clipboardBusy) { throw new Error("A grid edit is already in progress."); }
-    if (!plan.changes.length) {
+    var formulaUpdates = plan.formulas;
+    if (!plan.changes.length && !(formulaUpdates && formulaUpdates.size)) {
       showStatus("No values changed; skipped " + plan.skipped + " locked or unsupported cell(s).");
       return Promise.resolve();
     }
@@ -856,10 +854,12 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
     var historyBefore = captureEditState();
     var updates = new Map();
     var rowsByType = new Map();
-    table.getData().forEach(function (row) {
+    var rows = table.getData(), rowsById = new Map();
+    rows.forEach(function (row) {
       var typeId = String(row.TypeElementId);
       if (!rowsByType.has(typeId)) { rowsByType.set(typeId, []); }
       rowsByType.get(typeId).push(row);
+      if (formulaUpdates) { rowsById.set(row.UniqueId, row); }
     });
     plan.changes.forEach(function (change) {
       var column = change.column, row = change.row;
@@ -873,18 +873,55 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
         update[column.field] = change.value;
         updates.set(item.UniqueId, update);
         var formulaKey = item.UniqueId + "|" + column.field;
-        formulaTexts.delete(formulaKey);
-        formulaValues.delete(formulaKey);
+        if (formulaUpdates) {
+          historyBefore.cells.set(formulaKey, item[column.field]);
+          historyBefore.refs.set(formulaKey, {
+            sheetIndex: activeSheetIndex, uniqueId: item.UniqueId, field: column.field, baselineKey: key
+          });
+        } else {
+          formulaTexts.delete(formulaKey);
+          formulaValues.delete(formulaKey);
+        }
       });
     });
+    if (formulaUpdates) {
+      formulaUpdates.forEach(function (item, key) {
+        if (item.expression) {
+          formulaTexts.set(key, item.expression);
+          formulaValues.set(key, item.value);
+        } else {
+          formulaTexts.delete(key);
+          formulaValues.delete(key);
+        }
+      });
+    }
     clipboardBusy = true;
     return table.updateData(Array.from(updates.values())).then(function () {
-      recalculateFormulas();
+      if (formulaUpdates) { table.refreshFilter(); }
+      else { recalculateFormulas(); }
       reportChangeCount();
       updateFilterBar();
       recordHistory(historyBefore, label);
-      showStatus(label + ": " + plan.changes.length + " value(s) staged; skipped " + plan.skipped +
-        " locked or unsupported cell(s). Review pending changes, then Apply Changes.");
+      var summary = formulaUpdates ? plan.filled + " cell(s) filled" : plan.changes.length + " value(s) staged";
+      showStatus(label + ": " + summary + "; skipped " + plan.skipped +
+        " locked or unsupported cell(s)." + (plan.changes.length ? " Review pending changes, then Apply Changes." : ""));
+    }, function (error) {
+      if (!formulaUpdates) { throw error; }
+      pendingChanges = historyBefore.pending;
+      originalValues = historyBefore.original;
+      formulaTexts = historyBefore.formulaTexts;
+      formulaValues = historyBefore.formulaValues;
+      historyBefore.refs.forEach(function (ref, key) {
+        var row = rowsById.get(ref.uniqueId);
+        var update = updates.get(ref.uniqueId);
+        if (row && update && Object.hasOwn(update, ref.field)) {
+          row[ref.field] = historyBefore.cells.get(key);
+        }
+      });
+      return table.replaceData(rows).then(function () {
+        reportChangeCount();
+        throw error;
+      });
     }).finally(function () { clipboardBusy = false; });
   }
 
@@ -905,6 +942,19 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
         function (row, column) { return formulaTexts.has(row.UniqueId + "|" + column.field); });
       return stagePlannedChanges(plan, "Fill down", false).catch(reportGridError);
     } catch (error) { showStatus("Fill down not applied: " + error.message, true); }
+  }
+
+  function stageDragFill(displayRows, field, top, bottom, target) {
+    var rows = table.getData();
+    var column = findColumn(field);
+    var label = target < top ? "Drag fill up" : "Drag fill down";
+    try {
+      var input = planDragFill(displayRows.map(function (row) { return row.getData(); }),
+        column, top, bottom, target, rows.length, cellEditable, formulaTexts);
+      var plan = resolveDragFill(input, rows, currentSheet().columns, formulaTexts,
+        cellEditable, rowChangeKey, evaluateFormula);
+      return stagePlannedChanges(plan, label).catch(reportGridError);
+    } catch (error) { showStatus(label + " not applied: " + error.message, true); }
   }
 
   function selectGridCell(cell) {
@@ -2390,7 +2440,7 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
           var value;
           try {
             value = CF.validateResult(
-              evaluateFormula(formulaTexts.get(key), row.__rowNo - 1, item.field), item.storageType, item.target
+              evaluateFormula(formulaTexts.get(key)), item.storageType, item.target
             );
           } finally {
             formulaEvaluationStack.delete(key);
@@ -2782,6 +2832,13 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
       // Tabulator builds asynchronously; setColumns/replaceData are ignored until then.
       table.on("tableBuilt", function () {
         tableReady = true;
+        attachFillHandle(table, gridElement, function () {
+          return !clipboardBusy && !restoringFilters && !applyingChanges && !document.body.inert &&
+            !document.querySelector(".modal-backdrop, #grid .tabulator-editing");
+        }, function (field) {
+          var column = findColumn(field);
+          return column && column.editable && !column.disabled;
+        }, stageDragFill);
         restoringFilters = true;
         table.setFilter(masterFilter);
         openSheet(activeSheetIndex, false);

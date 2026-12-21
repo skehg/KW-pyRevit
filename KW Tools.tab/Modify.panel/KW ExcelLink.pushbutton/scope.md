@@ -576,7 +576,8 @@ right-hand end of each column's filter input.
   the column order changes; missing references report an error.
 - Expressions use project display units. XLSX export continues to write
   calculated values, not formulas. Range clipboard operations also transfer
-  values only; drag-fill is disabled. **Set value...** fills literal values.
+  values only. The orange drag handle copies active formulas; **Set value...**
+  fills literal values.
 
 ### Range selection and Excel clipboard
 
@@ -613,6 +614,18 @@ right-hand end of each column's filter input.
   Validation, shared-type propagation and pending-change
   safeguards are the same as paste. A fill is one grid undo step and never
   writes to Revit until Apply Changes.
+- Drag the orange square at the bottom-right of a cell or contiguous
+  single-column selection to preview and fill above or below it, in displayed
+  row order. Escape cancels the preview. A single value repeats; constant-step
+  numbers and consistent numbered text suffixes (such as `A-001`, `A-002`)
+  extend in either direction. Other selections repeat their source cells.
+  Formula cells copy their expression, shifting relative references by the
+  original `#` row-number difference and keeping absolute rows fixed.
+  Hidden rows are not direct destinations; locked destinations are skipped
+  and still occupy their place in a series. Invalid values, formula errors
+  and conflicting shared-type values reject the drag before staging.
+  Confirm shared-type changes before staging; they may also affect filtered
+  or unselected instances. One grid Undo reverses the drag.
 - The whole block is validated before staging any edits. Locked cells,
   including the row-number column, are skipped and counted. Editable numeric
   values must be finite, use project display units and have no unit suffix or
@@ -630,8 +643,7 @@ right-hand end of each column's filter input.
   dependent grid formulas. Pasted edits use the existing pending-change
   highlighting and **Apply Changes** pipeline; clipboard operations never
   write directly to Revit. Native copy/paste in search/header/formula controls
-  is unchanged. Cut, drag-fill and multi-range clipboard operations are not
-  enabled.
+  is unchanged. Cut and multi-range clipboard operations are not enabled.
 
 ### Find/Replace and case conversion
 

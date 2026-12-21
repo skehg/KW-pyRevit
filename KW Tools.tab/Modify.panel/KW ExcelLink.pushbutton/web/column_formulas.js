@@ -15,9 +15,29 @@ export function normalizeFormula(expression) {
   return text.startsWith("=") ? text : "=" + text;
 }
 
+function mapReferences(expression, replace) {
+  return normalizeFormula(expression).split(/("(?:[^"]|"")*")/g).map(function (part, i) {
+    if (i % 2) { return part; }
+    return part.replace(/(\$?)([A-Za-z]+)(\$?)([1-9][0-9]*)\b(?!\s*\()/g,
+      function (match, fixedColumn, column, fixedRow, row, offset, source) {
+        if (offset && /[A-Za-z0-9_.]/.test(source[offset - 1])) { return match; }
+        return replace(fixedColumn, column, fixedRow, Number(row));
+      });
+  }).join("");
+}
+
+export function shiftFormulaRows(expression, delta, rowCount) {
+  return mapReferences(expression, function (fixedColumn, column, fixedRow, row) {
+    var next = fixedRow ? row : row + delta;
+    if (next < 1 || next > rowCount) {
+      throw new Error("Filling the formula would reference a row outside this sheet.");
+    }
+    return fixedColumn + column + fixedRow + next;
+  });
+}
+
 // Templates are written for row #1; quoted strings and absolute rows stay fixed.
 export function expandFormula(expression, rowNumber, savedTitles, currentTitles) {
-  expression = normalizeFormula(expression);
   function index(letters) {
     return letters.toUpperCase().split("").reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
   }
@@ -28,17 +48,12 @@ export function expandFormula(expression, rowNumber, savedTitles, currentTitles)
     }
     return text;
   }
-  return expression.trim().split(/("(?:[^"]|"")*")/g).map(function (part, i) {
-    if (i % 2) { return part; }
-    return part.replace(/(\$?)([A-Za-z]+)(\$?)([1-9][0-9]*)\b(?!\s*\()/g,
-      function (match, fixedColumn, column, fixedRow, row, offset, source) {
-        if (offset && /[A-Za-z0-9_.]/.test(source[offset - 1])) { return match; }
-        var title = savedTitles[index(column)];
-        var next = currentTitles.indexOf(title);
-        if (!title || next < 0) { throw new Error("Referenced column is missing: " + (title || column)); }
-        return fixedColumn + letters(next) + fixedRow + (Number(row) + (fixedRow ? 0 : rowNumber - 1));
-      });
-  }).join("");
+  return mapReferences(expression, function (fixedColumn, column, fixedRow, row) {
+    var title = savedTitles[index(column)];
+    var next = currentTitles.indexOf(title);
+    if (!title || next < 0) { throw new Error("Referenced column is missing: " + (title || column)); }
+    return fixedColumn + letters(next) + fixedRow + (row + (fixedRow ? 0 : rowNumber - 1));
+  });
 }
 
 export function cleanFormulas(value) {
