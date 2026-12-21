@@ -52001,6 +52001,7 @@
 
 	  function makeColumns(sheet) {
 	    var widths = layoutFor(sheet).widths;
+	    var textSorter = new Intl.Collator(undefined, { numeric: true, sensitivity: "accent" });
 	    var letterIndex = 0;
 	    return [rowNumberDefinition()].concat(sheet.columns.map(function (column) {
 	      if (column.visible === false) {
@@ -52051,7 +52052,9 @@
 	        cssClass: column.typeHighlight ? "type-column" : ""
 	      };
 	      if (column.columnType === "parameter" && column.storageType === "String") {
-	        definition.sorter = "string";
+	        definition.sorter = function (a, b) {
+	          return textSorter.compare(a == null ? "" : a, b == null ? "" : b);
+	        };
 	      }
 	      if (widths[column.title]) { definition.width = widths[column.title]; }
 	      else if (letterIndex > 1) { definition.width = 180; }

@@ -207,7 +207,7 @@ test("Tabulator sorts A first and C second using the configured priority convent
   assert.deepEqual(rows.map(row => row.id), [4, 2, 3, 1]);
 });
 
-test("text parameters sort as text regardless of the first mark", () => {
+test("text parameters sort numeric parts naturally regardless of the first mark", () => {
   const makeColumns = vm.runInNewContext(
     functionsBetween("makeColumns", "sheetStatus") + "\nmakeColumns",
     {
@@ -225,14 +225,16 @@ test("text parameters sort as text regardless of the first mark", () => {
   assert.equal(count.sorter, undefined);
   assert.equal(typeName.sorter, undefined);
 
-  for (const first of ["001", null]) {
-    const marks = [first, "D-20", "D-03", "02"];
-    const sorter = SortModule.sorters[mark.sorter] || SortModule.prototype.findSorter.call({
-      table: {rowManager: {activeRows: marks.map(value => ({getData: () => ({value})}))}}
-    }, {getField: () => mark.field, getFieldValue: row => row.value});
+  const sorter = SortModule.sorters[mark.sorter] || mark.sorter;
+  for (const [marks, expected] of [
+    [["10", "8", "11", "9"], ["8", "9", "10", "11"]],
+    [["X10", "X8", "X11", "X9"], ["X8", "X9", "X10", "X11"]],
+    [["001", "D-20", "D-03", "02"], ["001", "02", "D-03", "D-20"]],
+    [[null, "D-20", "d-03", "02"], [null, "02", "d-03", "D-20"]]
+  ]) {
     const asc = marks.slice().sort((a, b) => sorter(a, b, null, null, null, "asc", {}));
     const desc = marks.slice().sort((a, b) => sorter(b, a, null, null, null, "desc", {}));
-    assert.deepEqual(asc, [first, "02", "D-03", "D-20"]);
-    assert.deepEqual(desc, ["D-20", "D-03", "02", first]);
+    assert.deepEqual(asc, expected);
+    assert.deepEqual(desc, expected.slice().reverse());
   }
 });
