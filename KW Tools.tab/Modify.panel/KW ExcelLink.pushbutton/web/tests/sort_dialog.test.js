@@ -206,3 +206,33 @@ test("Tabulator sorts A first and C second using the configured priority convent
   }, rows, true);
   assert.deepEqual(rows.map(row => row.id), [4, 2, 3, 1]);
 });
+
+test("text parameters sort as text regardless of the first mark", () => {
+  const makeColumns = vm.runInNewContext(
+    functionsBetween("makeColumns", "sheetStatus") + "\nmakeColumns",
+    {
+      layoutFor: () => ({widths: {}}), rowNumberDefinition: () => ({}),
+      indexToLetters: () => "A", columnEditor: () => ({}),
+      displayTitle: column => column.title, FILTER_HELP: "",
+      headerTitleFormatter() {}, headerFilterEditor() {}, headerFilterFunc() {}, onCellEdited() {}
+    }
+  );
+  const [, mark, count, typeName] = makeColumns({columns: [
+    {title: "Type Mark (Type)", field: "p0_type", columnType: "parameter", storageType: "String"},
+    {title: "Count", field: "p1_type", columnType: "parameter", storageType: "Integer"},
+    {title: "Type Name", field: "TypeName", columnType: "typeName"}
+  ]});
+  assert.equal(count.sorter, undefined);
+  assert.equal(typeName.sorter, undefined);
+
+  for (const first of ["001", null]) {
+    const marks = [first, "D-20", "D-03", "02"];
+    const sorter = SortModule.sorters[mark.sorter] || SortModule.prototype.findSorter.call({
+      table: {rowManager: {activeRows: marks.map(value => ({getData: () => ({value})}))}}
+    }, {getField: () => mark.field, getFieldValue: row => row.value});
+    const asc = marks.slice().sort((a, b) => sorter(a, b, null, null, null, "asc", {}));
+    const desc = marks.slice().sort((a, b) => sorter(b, a, null, null, null, "desc", {}));
+    assert.deepEqual(asc, [first, "02", "D-03", "D-20"]);
+    assert.deepEqual(desc, ["D-20", "D-03", "02", first]);
+  }
+});

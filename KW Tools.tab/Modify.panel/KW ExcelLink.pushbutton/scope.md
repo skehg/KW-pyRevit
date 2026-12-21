@@ -700,6 +700,8 @@ the UI). The sheet list marks filtered sheets with "(filtered)".
   summary with **Edit** and **Clear all sorting**. Clicking a header sort icon
   or choosing **Sort A-Z / Sort Z-A** replaces the whole sort with that column;
   use the dialog to build a multi-column sort.
+- Text parameters such as **Type Mark** sort as text, even when the first
+  value is blank or looks numeric.
 - Sort priorities and directions are per sheet, saved with presets, and
   restored in the same primary-first order when a preset is loaded. Layout
   `sort` arrays use this order directly; there is no migration of legacy

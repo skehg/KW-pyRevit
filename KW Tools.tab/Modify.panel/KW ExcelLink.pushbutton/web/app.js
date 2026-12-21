@@ -1379,6 +1379,9 @@ import {cellColumn, typeLabel} from "./cell_metadata.js";
         cellEdited: onCellEdited,
         cssClass: column.typeHighlight ? "type-column" : ""
       };
+      if (column.columnType === "parameter" && column.storageType === "String") {
+        definition.sorter = "string";
+      }
       if (widths[column.title]) { definition.width = widths[column.title]; }
       else if (letterIndex > 1) { definition.width = 180; }
       return definition;
